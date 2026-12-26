@@ -25,18 +25,32 @@ fn has(folder: &Path) -> bool {
 }
 
 /// `menu_key` is what was picked in the launcher, or "" to leave VKIntox's own.
-pub fn apply(run: &mut Command, menu_key: &str) {
+pub fn apply(run: &mut Command, menu_key: &str, language: &str) {
     env(run, &folder());
-    choose_menu_key(menu_key);
+    choose(menu_key, language);
 }
 
-/// Saves the key for both clients, which read the add-on's one settings file.
-pub fn choose_menu_key(menu_key: &str) {
-    if !menu_key.is_empty() && installed() {
+/// Saves the menu's key and language for both clients, which read the add-on's
+/// one config folder. `language` is the setting: "" follows Windows.
+pub fn choose(menu_key: &str, language: &str) {
+    if !installed() {
+        return;
+    }
+    if !menu_key.is_empty() {
         if let Err(e) = set_menu_key(&folder(), menu_key) {
             println!("the shader menu key was not saved: {e}");
         }
     }
+    if let Err(e) = set_language(&folder(), crate::i18n::of(language)) {
+        println!("the shader menu language was not saved: {e}");
+    }
+}
+
+/// A file of its own: VKIntox rewrites its settings with only what it knows.
+fn set_language(folder: &Path, code: &str) -> std::io::Result<()> {
+    let dir = folder.join("config").join("VKIntox");
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(dir.join("language"), code)
 }
 
 /// VKIntox reads the key from its own settings file, and takes its defaults for

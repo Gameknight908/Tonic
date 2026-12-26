@@ -1,6 +1,8 @@
 # Builds Tonic on Windows.
 #
 #   .\build.ps1             everything
+#   .\build.ps1 -Setup      dist\TonicSetup.exe, the one file to give out: Tonic.exe
+#                           with the Mac client and Fizz behind it (build those first)
 #   .\build.ps1 -Android    the launcher and the Android client: dist\Tonic.exe
 #   .\build.ps1 -Mac        the Mac client: dist\mac\
 #   .\build.ps1 -Fizz       the Fizz shader add-on, into %LOCALAPPDATA%\Tonic\fizz
@@ -8,12 +10,12 @@
 # Needs Git, Rust (the msvc and gnu targets), Visual Studio 2022 with C++ and
 # Clang, and for the Mac client MinGW-w64 GCC 13+ and CMake.
 # Everything made on the way goes in build\, what you run in dist\.
-param([switch]$Android, [switch]$Mac, [switch]$Fizz)
+param([switch]$Android, [switch]$Mac, [switch]$Fizz, [switch]$Setup)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $dist = Join-Path $root 'dist'
 $build = Join-Path $root 'build'
-if (-not ($Android -or $Mac -or $Fizz)) { $Android = $true; $Mac = $true; $Fizz = $true }
+if (-not ($Android -or $Mac -or $Fizz -or $Setup)) { $Android = $true; $Mac = $true; $Fizz = $true; $Setup = $true }
 
 function Run {
     $ErrorActionPreference = 'Continue'  # cargo and git write progress to stderr
@@ -58,7 +60,7 @@ function Get-Boost {
 if ($Mac) {
     Run powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'mac\ci\build-windows.ps1')
 }
-if ($Android -or $Fizz) { Use-VisualStudio }
+if ($Android -or $Fizz -or $Setup) { Use-VisualStudio }
 
 if ($Android) {
     Run git -C $root submodule update --init --recursive --depth 1 android/third_party/dynarmic android/third_party/libjnivm
@@ -80,6 +82,35 @@ if ($Fizz) {
     & (Join-Path $root 'fizz\src\windows\build.ps1')
 }
 
+# TonicSetup.exe: the program, a zip of the rest, the zip's length and a mark
+# (android\crates\cordial-win-load\src\installer.rs reads it from the end).
+if ($Setup) {
+    foreach ($needed in 'Tonic.exe', 'mac\TonicMac.exe') {
+        if (-not (Test-Path (Join-Path $dist $needed))) { throw "dist\$needed is not built yet" }
+    }
+    $staging = Join-Path $build 'setup'
+    $zip = Join-Path $build 'setup.zip'
+    foreach ($old in $staging, $zip) { if (Test-Path $old) { Remove-Item -Recurse -Force $old } }
+    New-Item -ItemType Directory -Force $staging | Out-Null
+    Copy-Item (Join-Path $dist 'mac') (Join-Path $staging 'mac') -Recurse
+    Copy-Item (Join-Path $root 'LICENSE') (Join-Path $staging 'LICENSE.txt')
+    & (Join-Path $root 'fizz\src\windows\build.ps1') -Package (Join-Path $staging 'fizz')
+    # A first install gets Tonic's look too; the installer keeps one already there.
+    Copy-Item (Join-Path $root 'fizz\src\windows\theme.colors') (Join-Path $staging 'fizz\config\VKIntox')
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::CreateFromDirectory($staging, $zip)
+    $payload = [IO.File]::ReadAllBytes($zip)
+    $out = [IO.File]::Create((Join-Path $dist 'TonicSetup.exe'))
+    try {
+        foreach ($part in [IO.File]::ReadAllBytes((Join-Path $dist 'Tonic.exe')), $payload,
+                [BitConverter]::GetBytes([long]$payload.Length), [Text.Encoding]::ASCII.GetBytes('TONICPAY')) {
+            $out.Write($part, 0, $part.Length)
+        }
+    }
+    finally { $out.Close() }
+}
+
 Write-Host ''
+if ($Setup) { Write-Host "Setup:      $dist\TonicSetup.exe" }
 if ($Android) { Write-Host "Tonic:      $dist\Tonic.exe" }
 if ($Mac) { Write-Host "Mac client: $dist\mac\TonicMac.exe (Tonic.exe starts it from there)" }

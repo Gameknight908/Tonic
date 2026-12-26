@@ -102,6 +102,42 @@ foreach(name imgui_m3.cc imgui_widgets.cc)
     endif()
 endforeach()
 
+# Tonic: the menu in other languages. The words are compiled in, and a copy of
+# the file that draws and measures text asks for them.
+set(tables "")
+set(entries "")
+foreach(code es pt-BR fr de ru ja ko zh-CN)
+    set(source "${CMAKE_CURRENT_SOURCE_DIR}/lang/${code}.tsv")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${source}")
+    file(READ "${source}" hex HEX)
+    string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," bytes "${hex}")
+    string(MAKE_C_IDENTIFIER "${code}" name)
+    string(APPEND tables "static const unsigned char kFizz_${name}[] = {${bytes}0};\n")
+    string(APPEND entries "    {\"${code}\", kFizz_${name}},\n")
+endforeach()
+file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/fizz_lang_tables.hh" @ONLY CONTENT
+    "@tables@static const struct { const char* code; const unsigned char* text; } kFizzTables[] = {\n@entries@};\n")
+list(APPEND OVERLAY "${SRC}/overlay/shell/fizz_lang.cc")
+
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${SRC}/vendor/imgui/imgui_draw.cc")
+file(READ "${SRC}/vendor/imgui/imgui_draw.cc" DRAW)
+string(REGEX REPLACE
+    "(void ImDrawList::AddText\\(ImFont\\*[^{\r\n]*const char\\* ([A-Za-z_]+), const char\\* ([A-Za-z_]+), float[^{\r\n]*[\r\n]+{)"
+    "\\1\n    fizz_tr(\\2, \\3);" DRAW "${DRAW}")
+# Asked where the text stopped, it is left as it is: typing into a box does that.
+string(REGEX REPLACE
+    "(ImVec2 ImFont::CalcTextSizeA\\([^{\r\n]*const char\\* ([A-Za-z_]+), const char\\* ([A-Za-z_]+), const char\\*\\* ([A-Za-z_]+)\\)[^{\r\n]*[\r\n]+{)"
+    "\\1\n    if (!\\4) fizz_tr(\\2, \\3);" DRAW "${DRAW}")
+string(REGEX MATCHALL "fizz_tr\\(" hooks "${DRAW}")
+list(LENGTH hooks hooks)
+if(hooks EQUAL 2)
+    file(WRITE "${WIDGETS}/imgui_draw.cc" "void fizz_tr(const char*& begin, const char*& end);\n${DRAW}")
+    list(REMOVE_ITEM OVERLAY "${SRC}/vendor/imgui/imgui_draw.cc")
+    list(APPEND OVERLAY "${WIDGETS}/imgui_draw.cc")
+else()
+    message(WARNING "Fizz's menu stays in English: imgui_draw.cc is not as it was")
+endif()
+
 add_library(vkintox SHARED ${LAYER} ${OVERLAY} ${RESHADE})
 target_include_directories(vkintox PRIVATE
     compat "${CMAKE_BINARY_DIR}" spv "${SRC}" "${SRC}/vendor" "${SRC}/vendor/reshade" "${SRC}/vendor/imgui"

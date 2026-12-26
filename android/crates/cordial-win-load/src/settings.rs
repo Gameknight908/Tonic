@@ -23,7 +23,8 @@ fn launcher_file() -> PathBuf {
 
 /// The settings that are the launcher's and not one client's: those here are
 /// for both clients. The Mac client reads the same file.
-const LAUNCHERS: [&str; 30] = [
+const LAUNCHERS: [&str; 31] = [
+    "language",
     "animations",
     "warn_running",
     "profile_mac",
@@ -179,7 +180,7 @@ impl Settings {
             }
         }
         if self.on("depth_shaders") && shaders::installed() {
-            shaders::apply(run, self.word("shader_key"));
+            shaders::apply(run, self.word("shader_key"), self.word("language"));
         }
         if self.on("timings") {
             run.env("TONIC_TIMINGS", "1");

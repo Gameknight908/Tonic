@@ -1,0 +1,208 @@
+Effects	Efectos
+Shaders	Shaders
+Settings	Ajustes
+About	Acerca de
+Default: %s	Predeterminado: %s
+Reset to default (%s)	Restablecer al predeterminado (%s)
+Using default (%s)	Usando el predeterminado (%s)
+Modified from default	Cambiado respecto al predeterminado
+Reset to default	Restablecer
+Import ReShade preset	Importar preajuste de ReShade
+Failed to compile: %s	No se pudo compilar: %s
+This effect has no adjustable parameters.	Este efecto no tiene parámetros ajustables.
+None	Ninguno
+Could not save the active shader profile.	No se pudo guardar el perfil de shaders activo.
+Preset exported to %s	Preajuste exportado a %s
+Preset actions	Acciones del preajuste
+New preset...	Nuevo preajuste...
+Import preset...	Importar preajuste...
+Export preset...	Exportar preajuste...
+Rename...	Renombrar...
+Delete...	Eliminar...
+Export ReShade preset	Exportar preajuste de ReShade
+Rename shader preset	Renombrar preajuste
+Use a distinct name so this preset is easy to find.	Usa un nombre distinto para encontrarlo fácilmente.
+Name	Nombre
+Cancel	Cancelar
+Rename	Renombrar
+Renamed shader preset to "%s".	Preajuste renombrado a "%s".
+Delete this shader preset?	¿Eliminar este preajuste?
+This preset, "%s", will be deleted. This can't be undone.	El preajuste "%s" se eliminará. No se puede deshacer.
+No, keep	No, conservar
+Yes, I'm sure	Sí, seguro
+Deleted shader preset "%s".	Preajuste "%s" eliminado.
+New shader preset	Nuevo preajuste
+Start from the current preset, then tune this copy.	Parte del preajuste actual y luego ajusta esta copia.
+Create	Crear
+Created shader preset "%s".	Preajuste "%s" creado.
+Config:	Config.:
+Preset:	Preajuste:
+Save	Guardar
+Toggle keybind bound to %s	Tecla asignada a %s
+Master switch for every effect in this preset.	Interruptor general de todos los efectos de este preajuste.
+Clear all	Quitar todos
+Add effects...	Añadir efectos...
+Add effects	Añadir efectos
+Are you sure you want to clear all effects from this preset?	¿Seguro que quieres quitar todos los efectos de este preajuste?
+No effects in this preset	No hay efectos en este preajuste
+Add a ReShade effect to get started:	Añade un efecto ReShade para empezar:
+Browse installed effects and add one to this preset.	Explora los efectos instalados y añade uno a este preajuste.
+failed to compile	no compiló
+Drop here to move this effect.	Suelta aquí para mover este efecto.
+Moving this effect.	Moviendo este efecto.
+Disable	Desactivar
+Enable	Activar
+Reset to Defaults	Restablecer valores
+Insert effects here...	Insertar efectos aquí...
+Remove	Quitar
+Effect Parameters	Parámetros del efecto
+No effects in this preset. Add effects to edit their parameters.	No hay efectos en este preajuste. Añade efectos para editar sus parámetros.
+Changes apply automatically	Los cambios se aplican solos
+All changes applied	Cambios aplicados
+Applying	Aplicando
+Applying...	Aplicando...
+Applying changes...	Aplicando cambios...
+Pending	Pendiente
+Changes pending	Cambios pendientes
+Waiting for the effect chain to reload.	Esperando a que se recarguen los efectos.
+Apply to send these changes to the effect chain.	Aplica para enviar estos cambios a los efectos.
+The effect chain is reloading.	Se están recargando los efectos.
+Apply the current effect and parameter changes.	Aplica los cambios actuales de efectos y parámetros.
+Apply	Aplicar
+Imported shader preset "%s".	Preajuste "%s" importado.
+Controls, effect behaviour and appearance for this overlay.	Controles, comportamiento de los efectos y apariencia de este menú.
+Press a key...	Pulsa una tecla...
+Controls	Controles
+Keybinds work while the overlay is open or hidden.	Las teclas funcionan con el menú abierto u oculto.
+Toggle Effects	Alternar efectos
+Enable or disable every effect in the active preset.	Activa o desactiva todos los efectos del preajuste activo.
+Reload Config	Recargar configuración
+Reload the active configuration from disk.	Recarga la configuración activa desde el disco.
+Toggle Overlay	Alternar menú
+Show or hide this overlay.	Muestra u oculta este menú.
+Block input while open	Bloquear entrada al abrir
+Keep keyboard and mouse input inside the overlay.	El teclado y el ratón se quedan dentro del menú.
+Choose how the active preset starts and how edits reach the layer.	Elige cómo empieza el preajuste activo y cómo se aplican los cambios.
+Enable effects on launch	Activar efectos al iniciar
+Start the preset with its effect chain active.	Empieza con los efectos del preajuste activos.
+Draw effects before the game HUD. Applied on the next launch.	Dibuja los efectos antes de la interfaz del juego. Se aplica en el próximo inicio.
+Auto-apply changes	Aplicar cambios solo
+Apply delay	Retardo de aplicación
+Performance	Rendimiento
+Tweak the FPS counter and maximum effect count.	Ajusta el contador de FPS y el máximo de efectos.
+Show FPS counter	Mostrar contador de FPS
+Show your game's frame counter.	Muestra los fotogramas de tu juego.
+Extended frame info	Información ampliada
+Include 1% and 0.1% lows, plus real and generated frame rates.	Incluye los mínimos 1% y 0,1%, y los fotogramas reales y generados.
+FPS counter position	Posición del contador de FPS
+Top left	Arriba izquierda
+Top right	Arriba derecha
+Bottom left	Abajo izquierda
+Bottom right	Abajo derecha
+Max effects	Máx. de efectos
+~%s MB at %sx%s. High values use significant VRAM.	~%s MB a %sx%s. Los valores altos usan mucha VRAM.
+~%s MB at %sx%s.	~%s MB a %sx%s.
+Appearance	Apariencia
+Customize Fizz's appearance to your liking.	Personaliza el aspecto de Fizz a tu gusto.
+Colors	Colores
+Blur	Desenfoque
+Shape and metrics	Formas y medidas
+Navigation bar	Barra de navegación
+Separate effect parameters	Parámetros aparte
+Open parameters in a tabbed sheet below the effect list.	Abre los parámetros en un panel con pestañas bajo la lista.
+Theme file	Archivo de tema
+Depth buffer	Búfer de profundidad
+Capture, selection and decoding controls for depth-based effects.	Controles de captura, selección y decodificación para efectos con profundidad.
+Open depth settings	Abrir ajustes de profundidad
+Capture, pin, decode	Capturar, fijar, decodificar
+Developer	Desarrollador
+Open diagnostics	Abrir diagnósticos
+Go back	Volver
+Layout	Diseño
+Choose where the navigation dock sits and how its buttons group.	Elige dónde va la barra de navegación y cómo se agrupan sus botones.
+Position	Posición
+Top	Arriba
+Bottom	Abajo
+Style	Estilo
+Dock	Barra
+Pill-shaped group of buttons	Botones agrupados en píldora
+Finish the open picker in Effects to continue.	Termina el selector abierto en Efectos para continuar.
+Limit reached. Switch off or remove an effect to free a slot.	Límite alcanzado. Apaga o quita un efecto para liberar un hueco.
+Search effects...	Buscar efectos...
+Clear search	Borrar búsqueda
+All	Todos
+Recent	Recientes
+No matching effects	No hay efectos que coincidan
+No effects in this working set	No hay efectos en este conjunto
+No effects installed	No hay efectos instalados
+Try another search or clear the package filter.	Prueba otra búsqueda o quita el filtro de paquete.
+The active and default configs do not list any effects yet.	Las configuraciones activa y predeterminada aún no tienen efectos.
+Add shader directories in Shaders, then rescan to find effects.	Añade carpetas de shaders en Shaders y vuelve a escanear.
+Clear search and filters	Borrar búsqueda y filtros
+Remove one extra copy	Quitar una copia extra
+Remove an effect or pending copy to free a slot	Quita un efecto o una copia pendiente para liberar un hueco
+Add one extra copy	Añadir una copia extra
+Add or remove this copy.	Añadir o quitar esta copia.
+Add or remove this effect and all %s copies together.	Añadir o quitar este efecto y sus %s copias.
+Queued effects appear here. Use a row switch or + to add copies.	Los efectos en cola aparecen aquí. Usa el interruptor o + para añadir copias.
+Add	Añadir
+Add %s effect	Añadir %s efecto
+Add %s effects	Añadir %s efectos
+%s result	%s resultado
+%s results	%s resultados
+Get more effects	Conseguir más efectos
+Textures	Texturas
+Other	Otros
+Saved configs	Configuraciones guardadas
+Load a saved setup. The default config is applied on launch.	Carga una configuración guardada. La predeterminada se aplica al iniciar.
+Default	Predeterminada
+Active	Activa
+This is the default config	Esta es la configuración predeterminada
+Set as default	Usar como predeterminada
+Set "%s" as the default config.	"%s" es ahora la configuración predeterminada.
+The active and default configs are protected	Las configuraciones activa y predeterminada están protegidas
+Delete this config	Eliminar esta configuración
+Loading config "%s".	Cargando la configuración "%s".
+No saved configs yet	Aún no hay configuraciones guardadas
+Use Save in the config bar to create one.	Usa Guardar en la barra de configuración para crear una.
+Delete this config?	¿Eliminar esta configuración?
+"%s" will be permanently deleted. This can't be undone.	"%s" se eliminará para siempre. No se puede deshacer.
+Delete config	Eliminar configuración
+The active and default configs can't be deleted.	Las configuraciones activa y predeterminada no se pueden eliminar.
+Deleted config "%s".	Configuración "%s" eliminada.
+Back	Atrás
+Credits	Créditos
+Report issues:	Informar de errores:
+Type in manually...	Escribir a mano...
+Custom value: 	Valor propio: 
+Custom values: 	Valores propios: 
+Current range: [%s, %s]	Rango actual: [%s, %s]
+Components: %s (comma-separated)	Componentes: %s (separados por comas)
+Components: %s (comma-separated integers)	Componentes: %s (enteros separados por comas)
+Components: %s (comma-separated unsigned integers)	Componentes: %s (enteros sin signo separados por comas)
+OK	Aceptar
+Depth shaders	Shaders de profundidad
+Depth	Profundidad
+Failed shaders	Shaders con fallos
+Failed	Fallidos
+Safe shaders	Shaders seguros
+Passed	Correctos
+Get effects	Conseguir efectos
+Add shader packs and scan them for ReShade effects.	Añade paquetes de shaders y escanéalos en busca de efectos ReShade.
+Shader directories	Carpetas de shaders
+Each folder is scanned for its Shaders/ and Textures/ subfolders.	En cada carpeta se buscan las subcarpetas Shaders/ y Textures/.
+No shader directories	No hay carpetas de shaders
+Browse to a shader pack folder, then rescan to discover its paths.	Busca la carpeta de un paquete de shaders y escanea para encontrar sus rutas.
+Remove this directory	Quitar esta carpeta
+Added shader directory. Rescan to discover its paths.	Carpeta de shaders añadida. Vuelve a escanear para encontrar sus rutas.
+Discovered paths	Rutas encontradas
+Rescan refreshes these lists. Remove a path to exclude it from this pack.	Al volver a escanear se actualizan las listas. Quita una ruta para excluirla.
+Shader paths	Rutas de shaders
+No shader paths discovered. Add a pack and rescan.	No se encontraron shaders. Añade un paquete y vuelve a escanear.
+Texture paths	Rutas de texturas
+No texture paths discovered. Add a pack and rescan.	No se encontraron texturas. Añade un paquete y vuelve a escanear.
+Remove this path	Quitar esta ruta
+Shader test	Prueba de shaders
+Compile every unique .fx shader and separate failures from depth shaders.	Compila cada shader .fx y separa los fallos de los shaders de profundidad.
+That shader directory is already in the list.	Esa carpeta de shaders ya está en la lista.
+Scan completed with errors	Escaneo terminado con errores

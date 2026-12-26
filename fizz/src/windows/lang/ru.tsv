@@ -1,0 +1,208 @@
+Effects	Эффекты
+Shaders	Шейдеры
+Settings	Настройки
+About	О программе
+Default: %s	По умолчанию: %s
+Reset to default (%s)	Сбросить по умолчанию (%s)
+Using default (%s)	Используется по умолчанию (%s)
+Modified from default	Отличается от значения по умолчанию
+Reset to default	Сбросить
+Import ReShade preset	Импорт пресета ReShade
+Failed to compile: %s	Не удалось скомпилировать: %s
+This effect has no adjustable parameters.	У этого эффекта нет настраиваемых параметров.
+None	Нет
+Could not save the active shader profile.	Не удалось сохранить активный профиль шейдеров.
+Preset exported to %s	Пресет экспортирован в %s
+Preset actions	Действия с пресетом
+New preset...	Новый пресет...
+Import preset...	Импорт пресета...
+Export preset...	Экспорт пресета...
+Rename...	Переименовать...
+Delete...	Удалить...
+Export ReShade preset	Экспорт пресета ReShade
+Rename shader preset	Переименовать пресет
+Use a distinct name so this preset is easy to find.	Дайте отличающееся имя, чтобы легко найти.
+Name	Имя
+Cancel	Отмена
+Rename	Переименовать
+Renamed shader preset to "%s".	Пресет переименован в «%s».
+Delete this shader preset?	Удалить этот пресет?
+This preset, "%s", will be deleted. This can't be undone.	Пресет «%s» будет удалён. Это нельзя отменить.
+No, keep	Нет, оставить
+Yes, I'm sure	Да, уверен
+Deleted shader preset "%s".	Пресет «%s» удалён.
+New shader preset	Новый пресет
+Start from the current preset, then tune this copy.	Начните с текущего пресета и настройте копию.
+Create	Создать
+Created shader preset "%s".	Пресет «%s» создан.
+Config:	Конфиг:
+Preset:	Пресет:
+Save	Сохранить
+Toggle keybind bound to %s	Клавиша назначена: %s
+Master switch for every effect in this preset.	Общий выключатель всех эффектов пресета.
+Clear all	Убрать все
+Add effects...	Добавить эффекты...
+Add effects	Добавить эффекты
+Are you sure you want to clear all effects from this preset?	Точно убрать все эффекты из этого пресета?
+No effects in this preset	В пресете нет эффектов
+Add a ReShade effect to get started:	Добавьте эффект ReShade, чтобы начать:
+Browse installed effects and add one to this preset.	Посмотрите установленные эффекты и добавьте один в пресет.
+failed to compile	ошибка компиляции
+Drop here to move this effect.	Отпустите здесь, чтобы переместить эффект.
+Moving this effect.	Эффект перемещается.
+Disable	Выключить
+Enable	Включить
+Reset to Defaults	Сбросить всё
+Insert effects here...	Вставить эффекты сюда...
+Remove	Убрать
+Effect Parameters	Параметры эффекта
+No effects in this preset. Add effects to edit their parameters.	В пресете нет эффектов. Добавьте их, чтобы менять параметры.
+Changes apply automatically	Изменения применяются сами
+All changes applied	Все изменения применены
+Applying	Применение
+Applying...	Применяется...
+Applying changes...	Изменения применяются...
+Pending	Ожидает
+Changes pending	Есть неприменённые изменения
+Waiting for the effect chain to reload.	Ждём перезагрузки эффектов.
+Apply to send these changes to the effect chain.	Нажмите «Применить», чтобы отправить изменения в эффекты.
+The effect chain is reloading.	Эффекты перезагружаются.
+Apply the current effect and parameter changes.	Применить текущие изменения эффектов и параметров.
+Apply	Применить
+Imported shader preset "%s".	Пресет «%s» импортирован.
+Controls, effect behaviour and appearance for this overlay.	Управление, поведение эффектов и вид этого меню.
+Press a key...	Нажмите клавишу...
+Controls	Управление
+Keybinds work while the overlay is open or hidden.	Клавиши работают и при открытом, и при скрытом меню.
+Toggle Effects	Вкл./выкл. эффекты
+Enable or disable every effect in the active preset.	Включает или выключает все эффекты активного пресета.
+Reload Config	Перезагрузить конфиг
+Reload the active configuration from disk.	Заново читает активный конфиг с диска.
+Toggle Overlay	Показать/скрыть меню
+Show or hide this overlay.	Показывает или скрывает это меню.
+Block input while open	Блокировать ввод
+Keep keyboard and mouse input inside the overlay.	Клавиатура и мышь остаются внутри меню.
+Choose how the active preset starts and how edits reach the layer.	Как запускается пресет и как применяются изменения.
+Enable effects on launch	Эффекты при запуске
+Start the preset with its effect chain active.	Запускать с включёнными эффектами пресета.
+Draw effects before the game HUD. Applied on the next launch.	Рисует эффекты до интерфейса игры. Действует со следующего запуска.
+Auto-apply changes	Применять автоматически
+Apply delay	Задержка применения
+Performance	Производительность
+Tweak the FPS counter and maximum effect count.	Счётчик FPS и максимальное число эффектов.
+Show FPS counter	Показывать счётчик FPS
+Show your game's frame counter.	Показывает частоту кадров игры.
+Extended frame info	Подробные данные о кадрах
+Include 1% and 0.1% lows, plus real and generated frame rates.	Минимумы 1% и 0,1%, а также реальные и сгенерированные кадры.
+FPS counter position	Положение счётчика FPS
+Top left	Сверху слева
+Top right	Сверху справа
+Bottom left	Снизу слева
+Bottom right	Снизу справа
+Max effects	Макс. эффектов
+~%s MB at %sx%s. High values use significant VRAM.	~%s МБ при %sx%s. Большие значения занимают много видеопамяти.
+~%s MB at %sx%s.	~%s МБ при %sx%s.
+Appearance	Внешний вид
+Customize Fizz's appearance to your liking.	Настройте вид Fizz под себя.
+Colors	Цвета
+Blur	Размытие
+Shape and metrics	Формы и размеры
+Navigation bar	Панель навигации
+Separate effect parameters	Параметры отдельно
+Open parameters in a tabbed sheet below the effect list.	Открывает параметры на панели с вкладками под списком.
+Theme file	Файл темы
+Depth buffer	Буфер глубины
+Capture, selection and decoding controls for depth-based effects.	Захват, выбор и декодирование для эффектов с глубиной.
+Open depth settings	Настройки глубины
+Capture, pin, decode	Захват, выбор, декодирование
+Developer	Для разработчиков
+Open diagnostics	Открыть диагностику
+Go back	Назад
+Layout	Расположение
+Choose where the navigation dock sits and how its buttons group.	Где стоит панель навигации и как сгруппированы кнопки.
+Position	Положение
+Top	Сверху
+Bottom	Снизу
+Style	Стиль
+Dock	Панель
+Pill-shaped group of buttons	Группа кнопок-«таблеток»
+Finish the open picker in Effects to continue.	Закройте выбор в «Эффектах», чтобы продолжить.
+Limit reached. Switch off or remove an effect to free a slot.	Достигнут лимит. Выключите или уберите эффект.
+Search effects...	Поиск эффектов...
+Clear search	Очистить поиск
+All	Все
+Recent	Недавние
+No matching effects	Ничего не найдено
+No effects in this working set	В этом наборе нет эффектов
+No effects installed	Эффекты не установлены
+Try another search or clear the package filter.	Попробуйте другой запрос или снимите фильтр по пакету.
+The active and default configs do not list any effects yet.	В активном и стандартном конфигах пока нет эффектов.
+Add shader directories in Shaders, then rescan to find effects.	Добавьте папки в «Шейдерах» и просканируйте снова.
+Clear search and filters	Очистить поиск и фильтры
+Remove one extra copy	Убрать одну копию
+Remove an effect or pending copy to free a slot	Уберите эффект или копию из очереди, чтобы освободить место
+Add one extra copy	Добавить ещё копию
+Add or remove this copy.	Добавить или убрать эту копию.
+Add or remove this effect and all %s copies together.	Добавить или убрать этот эффект вместе с копиями (%s).
+Queued effects appear here. Use a row switch or + to add copies.	Здесь появятся эффекты в очереди. Переключатель или + добавляет копии.
+Add	Добавить
+Add %s effect	Добавить эффектов: %s
+Add %s effects	Добавить эффектов: %s
+%s result	Результатов: %s
+%s results	Результатов: %s
+Get more effects	Скачать ещё эффекты
+Textures	Текстуры
+Other	Другое
+Saved configs	Сохранённые конфиги
+Load a saved setup. The default config is applied on launch.	Загрузите сохранённый набор. Стандартный применяется при запуске.
+Default	По умолчанию
+Active	Активный
+This is the default config	Это конфиг по умолчанию
+Set as default	Сделать по умолчанию
+Set "%s" as the default config.	Конфиг «%s» теперь по умолчанию.
+The active and default configs are protected	Активный и стандартный конфиги защищены
+Delete this config	Удалить этот конфиг
+Loading config "%s".	Загружается конфиг «%s».
+No saved configs yet	Сохранённых конфигов пока нет
+Use Save in the config bar to create one.	Создайте его кнопкой «Сохранить» на панели конфигов.
+Delete this config?	Удалить этот конфиг?
+"%s" will be permanently deleted. This can't be undone.	«%s» будет удалён навсегда. Это нельзя отменить.
+Delete config	Удалить конфиг
+The active and default configs can't be deleted.	Активный и стандартный конфиги нельзя удалить.
+Deleted config "%s".	Конфиг «%s» удалён.
+Back	Назад
+Credits	Авторы
+Report issues:	Сообщить о проблеме:
+Type in manually...	Ввести вручную...
+Custom value: 	Своё значение: 
+Custom values: 	Свои значения: 
+Current range: [%s, %s]	Текущий диапазон: [%s, %s]
+Components: %s (comma-separated)	Компонентов: %s (через запятую)
+Components: %s (comma-separated integers)	Компонентов: %s (целые через запятую)
+Components: %s (comma-separated unsigned integers)	Компонентов: %s (целые без знака через запятую)
+OK	ОК
+Depth shaders	Шейдеры с глубиной
+Depth	Глубина
+Failed shaders	Шейдеры с ошибками
+Failed	Ошибки
+Safe shaders	Исправные шейдеры
+Passed	Прошли
+Get effects	Скачать эффекты
+Add shader packs and scan them for ReShade effects.	Добавьте пакеты шейдеров и найдите в них эффекты ReShade.
+Shader directories	Папки шейдеров
+Each folder is scanned for its Shaders/ and Textures/ subfolders.	В каждой папке ищутся подпапки Shaders/ и Textures/.
+No shader directories	Нет папок шейдеров
+Browse to a shader pack folder, then rescan to discover its paths.	Укажите папку пакета шейдеров и просканируйте её.
+Remove this directory	Убрать эту папку
+Added shader directory. Rescan to discover its paths.	Папка добавлена. Просканируйте, чтобы найти пути.
+Discovered paths	Найденные пути
+Rescan refreshes these lists. Remove a path to exclude it from this pack.	Повторное сканирование обновляет списки. Уберите путь, чтобы исключить его.
+Shader paths	Пути шейдеров
+No shader paths discovered. Add a pack and rescan.	Шейдеры не найдены. Добавьте пакет и просканируйте снова.
+Texture paths	Пути текстур
+No texture paths discovered. Add a pack and rescan.	Текстуры не найдены. Добавьте пакет и просканируйте снова.
+Remove this path	Убрать этот путь
+Shader test	Проверка шейдеров
+Compile every unique .fx shader and separate failures from depth shaders.	Компилирует каждый .fx и отделяет ошибки от шейдеров с глубиной.
+That shader directory is already in the list.	Эта папка шейдеров уже в списке.
+Scan completed with errors	Сканирование завершено с ошибками

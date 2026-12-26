@@ -2,6 +2,9 @@
 #define IMGUI_DEFINE_MATH_OPERATORS
 #endif
 #include "overlay/shell/imgui_overlay.hh"
+#ifdef _WIN32
+#include "overlay/shell/fizz_lang.hh"
+#endif
 #include "depth/depth_dump.hh"
 
 #include "render/device/vk_handle.hh"
@@ -372,6 +375,15 @@ namespace VKIntox
             ImFont* face = io.Fonts->AddFontFromFileTTF(path.c_str(), kBodyMediumSize, &cfg);
             if (face && haveIconFont)
                 ImGuiM3MergeIconFont(iconFontPath.c_str(), kBodyMediumSize, Icon::GlyphRanges());
+#ifdef _WIN32
+            // Tonic: Japanese, Korean and Chinese are not in the text font.
+            if (const char* file = fizz_lang::font_file(); face && file)
+            {
+                ImFontConfig more;
+                more.MergeMode = true;
+                io.Fonts->AddFontFromFileTTF(file, kBodyMediumSize, &more);
+            }
+#endif
             return face;
         };
 

@@ -1,7 +1,7 @@
 //! The small window shown from Play until the game is up: the loading animation,
 //! what is happening, and a button to stop waiting. The page is the launcher's own.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::path::Path;
 use std::process::Child;
@@ -29,6 +29,8 @@ use crate::settings::Settings;
 
 /// The window's inside at 96 dots to the inch.
 const SIZE: (i32, i32) = (380, 360);
+/// The setup's, with room for its choices.
+const SETUP: (i32, i32) = (440, 600);
 
 pub struct Loader {
     // Dropped first: it lives in the window.
@@ -38,27 +40,44 @@ pub struct Loader {
     cancelled: Rc<Cell<bool>>,
     /// The page has finished its way out.
     left: Rc<Cell<bool>>,
+    /// What the setup page's button was pressed with.
+    chosen: Rc<RefCell<Option<Value>>>,
 }
 
 impl Loader {
     /// `None` if it cannot be shown; the game starts without it then.
     pub fn open(settings: &Settings, title: &str, button: &str) -> Option<Loader> {
-        let window = make_window(SIZE, WS_EX_TOPMOST, WS_CAPTION | WS_SYSMENU)?;
+        let state = json!({ "page": "loading", "title": title, "cancel": button, "status": title });
+        Loader::page(settings, state, SIZE, WS_EX_TOPMOST)
+    }
+
+    /// The setup's window; `update` where Tonic is installed already.
+    pub fn setup(settings: &Settings, update: bool) -> Option<Loader> {
+        let state = json!({ "page": "setup", "update": update, "version": env!("CARGO_PKG_VERSION") });
+        Loader::page(settings, state, SETUP, 0)
+    }
+
+    fn page(settings: &Settings, mut state: Value, size: (i32, i32), extra: u32) -> Option<Loader> {
+        let window = make_window(size, extra, WS_CAPTION | WS_SYSMENU)?;
         let dwm = backdrop(window, settings.0.get("backdrop").and_then(Value::as_str).unwrap_or("mica"));
-        let state = json!({
-            "page": "loading",
-            "title": title,
-            "cancel": button,
-            "status": title,
-            "dwm": dwm,
-            "values": settings.0,
-            "mac": {},
-            "devices": [],
-        });
+        for (key, value) in [
+            ("dwm", json!(dwm)),
+            ("values", json!(settings.0)),
+            ("mac", json!({})),
+            ("devices", json!([])),
+            ("logo", json!(include_str!("../../assets/tonic-icon.svg"))),
+            ("languages", json!(crate::i18n::LANGUAGES)),
+            ("system_language", json!(crate::i18n::system())),
+            ("tables", crate::i18n::tables()),
+        ] {
+            state[key] = value;
+        }
         let cancelled = Rc::new(Cell::new(false));
         let pressed = cancelled.clone();
         let left = Rc::new(Cell::new(false));
         let gone = left.clone();
+        let chosen: Rc<RefCell<Option<Value>>> = Rc::default();
+        let choosing = chosen.clone();
         let mut context = WebContext::new(Some(paths::launcher().join("view")));
         let built = WebViewBuilder::new_with_web_context(&mut context)
             .with_html(super::page())
@@ -71,18 +90,33 @@ impl Loader {
                 match message["act"].as_str() {
                     Some("cancel") => pressed.set(true),
                     Some("done") => gone.set(true),
+                    Some("install") => *choosing.borrow_mut() = Some(message),
                     _ => {}
                 }
             })
             .build(&Handle(window));
         match built {
-            Ok(view) => Some(Loader { view, _context: context, window, cancelled, left }),
+            Ok(view) => Some(Loader { view, _context: context, window, cancelled, left, chosen }),
             Err(e) => {
                 println!("the loading window could not be shown: {e}");
                 // SAFETY: our own window.
                 unsafe { DestroyWindow(window) };
                 None
             }
+        }
+    }
+
+    /// Waits for the setup page's button. `None` if the window was closed.
+    pub fn choose(&self) -> Option<Value> {
+        loop {
+            self.pump();
+            if let Some(choice) = self.chosen.borrow_mut().take() {
+                return Some(choice);
+            }
+            if self.cancelled() {
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(16));
         }
     }
 

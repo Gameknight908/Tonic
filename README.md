@@ -39,6 +39,7 @@
 - One mods folder for both, plus your own font, cursors and character sounds.
 - Fast flag editor with presets and import.
 - Discord Rich Presence with the game's picture, name and maker.
+- English, Spanish, Portuguese (Brazil), French, German, Russian, Japanese, Korean and Chinese (Simplified), in the launcher and Fizz's menu.
 
 **Fizz (optional)**
 
@@ -61,16 +62,19 @@ cd Tonic
 powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
-`build.ps1 -Android`, `-Mac` or `-Fizz` builds one part. Fizz also needs `git.buwryy.net`, where some of its sources are kept.
+`build.ps1 -Android`, `-Mac`, `-Fizz` or `-Setup` builds one part. Fizz also needs `git.buwryy.net`, where some of its sources are kept.
 
 ```
 dist\
-  Tonic.exe     the launcher and the Android client
-  mac\          the Mac client and its DLLs
-build\          everything made on the way; safe to delete
+  TonicSetup.exe  the installer: everything in one file
+  Tonic.exe       the launcher and the Android client
+  mac\            the Mac client and its DLLs
+build\            everything made on the way; safe to delete
 ```
 
-Then run `dist\Tonic.exe`.
+Then run `dist\TonicSetup.exe` to install, or `dist\Tonic.exe` to run it where it is.
+
+The installer puts Tonic in `%LOCALAPPDATA%\Tonic\app` without needing an administrator, offers Start menu and desktop shortcuts, the Mac client and Fizz, and adds Tonic to Windows' list of installed apps.
 
 ## Files and accounts
 
@@ -78,6 +82,7 @@ Everything Tonic saves is under `%LOCALAPPDATA%\Tonic`:
 
 | Folder | What is in it |
 |---|---|
+| `app` | The program itself, when the installer put it there |
 | `accounts\1`, `accounts\2`, ... | What each account keeps: `android` and `mac` sign-ins and Roblox's saved files |
 | `android` | The Android client, for every account: Roblox, settings, logs |
 | `mac` | The Mac client, for every account: Roblox, settings, logs |

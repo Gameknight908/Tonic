@@ -15,6 +15,9 @@
 mod android;
 mod app;
 mod console;
+mod i18n;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod installer;
 mod launcher;
 mod mac;
 mod maps;
@@ -82,6 +85,9 @@ fn main() -> ExitCode {
     let Some(path) = args.next() else {
         return app::run();
     };
+    if path == "--uninstall" {
+        return app::uninstall();
+    }
     // Beside a running game, so before the account is claimed.
     if path == packs::COMMAND {
         return packs::run(&args.collect::<Vec<_>>());

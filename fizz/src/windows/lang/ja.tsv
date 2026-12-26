@@ -1,0 +1,208 @@
+Effects	エフェクト
+Shaders	シェーダー
+Settings	設定
+About	情報
+Default: %s	既定: %s
+Reset to default (%s)	既定に戻す (%s)
+Using default (%s)	既定を使用中 (%s)
+Modified from default	既定から変更されています
+Reset to default	既定に戻す
+Import ReShade preset	ReShade プリセットをインポート
+Failed to compile: %s	コンパイル失敗: %s
+This effect has no adjustable parameters.	このエフェクトに調整できる項目はありません。
+None	なし
+Could not save the active shader profile.	使用中のシェーダープロファイルを保存できませんでした。
+Preset exported to %s	プリセットを %s に書き出しました
+Preset actions	プリセットの操作
+New preset...	新しいプリセット...
+Import preset...	プリセットをインポート...
+Export preset...	プリセットを書き出す...
+Rename...	名前を変更...
+Delete...	削除...
+Export ReShade preset	ReShade プリセットを書き出す
+Rename shader preset	プリセット名の変更
+Use a distinct name so this preset is easy to find.	後で見つけやすい名前を付けてください。
+Name	名前
+Cancel	キャンセル
+Rename	名前を変更
+Renamed shader preset to "%s".	プリセット名を「%s」に変更しました。
+Delete this shader preset?	このプリセットを削除しますか？
+This preset, "%s", will be deleted. This can't be undone.	プリセット「%s」を削除します。元に戻せません。
+No, keep	いいえ、残す
+Yes, I'm sure	はい、削除する
+Deleted shader preset "%s".	プリセット「%s」を削除しました。
+New shader preset	新しいプリセット
+Start from the current preset, then tune this copy.	今のプリセットを元に、このコピーを調整します。
+Create	作成
+Created shader preset "%s".	プリセット「%s」を作成しました。
+Config:	設定ファイル:
+Preset:	プリセット:
+Save	保存
+Toggle keybind bound to %s	割り当てキー: %s
+Master switch for every effect in this preset.	このプリセットの全エフェクトのオン・オフ。
+Clear all	すべて解除
+Add effects...	エフェクトを追加...
+Add effects	エフェクトを追加
+Are you sure you want to clear all effects from this preset?	このプリセットのエフェクトをすべて解除しますか？
+No effects in this preset	このプリセットにエフェクトはありません
+Add a ReShade effect to get started:	ReShade エフェクトを追加して始めましょう:
+Browse installed effects and add one to this preset.	導入済みのエフェクトから選んで追加します。
+failed to compile	コンパイル失敗
+Drop here to move this effect.	ここにドロップして移動します。
+Moving this effect.	エフェクトを移動中。
+Disable	無効にする
+Enable	有効にする
+Reset to Defaults	既定値に戻す
+Insert effects here...	ここにエフェクトを挿入...
+Remove	削除
+Effect Parameters	エフェクトの設定
+No effects in this preset. Add effects to edit their parameters.	エフェクトがありません。追加すると設定を変更できます。
+Changes apply automatically	変更は自動で適用されます
+All changes applied	すべて適用しました
+Applying	適用中
+Applying...	適用中...
+Applying changes...	変更を適用中...
+Pending	保留中
+Changes pending	未適用の変更あり
+Waiting for the effect chain to reload.	エフェクトの再読み込みを待っています。
+Apply to send these changes to the effect chain.	適用するとエフェクトに反映されます。
+The effect chain is reloading.	エフェクトを再読み込み中です。
+Apply the current effect and parameter changes.	現在のエフェクトと設定の変更を適用します。
+Apply	適用
+Imported shader preset "%s".	プリセット「%s」をインポートしました。
+Controls, effect behaviour and appearance for this overlay.	このメニューの操作、エフェクトの動作、見た目。
+Press a key...	キーを押してください...
+Controls	操作
+Keybinds work while the overlay is open or hidden.	キーはメニューの表示中も非表示中も使えます。
+Toggle Effects	エフェクト切り替え
+Enable or disable every effect in the active preset.	使用中プリセットの全エフェクトをオン・オフします。
+Reload Config	設定を再読み込み
+Reload the active configuration from disk.	使用中の設定をディスクから読み直します。
+Toggle Overlay	メニュー切り替え
+Show or hide this overlay.	このメニューを表示・非表示にします。
+Block input while open	表示中は入力を遮断
+Keep keyboard and mouse input inside the overlay.	キーボードとマウスの入力をメニュー内に留めます。
+Choose how the active preset starts and how edits reach the layer.	プリセットの開始方法と変更の反映方法を選びます。
+Enable effects on launch	起動時にエフェクト有効
+Start the preset with its effect chain active.	エフェクトを有効にした状態で開始します。
+Draw effects before the game HUD. Applied on the next launch.	ゲームの HUD より前に描画します。次の起動から適用されます。
+Auto-apply changes	自動で適用
+Apply delay	適用の待ち時間
+Performance	パフォーマンス
+Tweak the FPS counter and maximum effect count.	FPS カウンターと最大エフェクト数を調整します。
+Show FPS counter	FPS カウンターを表示
+Show your game's frame counter.	ゲームのフレームレートを表示します。
+Extended frame info	詳細なフレーム情報
+Include 1% and 0.1% lows, plus real and generated frame rates.	1% と 0.1% の下限、実フレームと生成フレームも表示します。
+FPS counter position	FPS カウンターの位置
+Top left	左上
+Top right	右上
+Bottom left	左下
+Bottom right	右下
+Max effects	最大エフェクト数
+~%s MB at %sx%s. High values use significant VRAM.	約 %s MB（%sx%s）。大きい値は VRAM を多く使います。
+~%s MB at %sx%s.	約 %s MB（%sx%s）。
+Appearance	外観
+Customize Fizz's appearance to your liking.	Fizz の見た目を好みに変えます。
+Colors	色
+Blur	ぼかし
+Shape and metrics	形と寸法
+Navigation bar	ナビゲーションバー
+Separate effect parameters	設定を分けて表示
+Open parameters in a tabbed sheet below the effect list.	一覧の下のタブ付きシートで設定を開きます。
+Theme file	テーマファイル
+Depth buffer	深度バッファ
+Capture, selection and decoding controls for depth-based effects.	深度を使うエフェクトの取得・選択・変換の設定。
+Open depth settings	深度の設定を開く
+Capture, pin, decode	取得、固定、変換
+Developer	開発者向け
+Open diagnostics	診断を開く
+Go back	戻る
+Layout	レイアウト
+Choose where the navigation dock sits and how its buttons group.	ナビゲーションの位置とボタンのまとめ方を選びます。
+Position	位置
+Top	上
+Bottom	下
+Style	スタイル
+Dock	ドック
+Pill-shaped group of buttons	ピル型のボタン群
+Finish the open picker in Effects to continue.	続けるには「エフェクト」で開いている選択を終えてください。
+Limit reached. Switch off or remove an effect to free a slot.	上限です。エフェクトをオフか削除して空けてください。
+Search effects...	エフェクトを検索...
+Clear search	検索を消去
+All	すべて
+Recent	最近
+No matching effects	一致するエフェクトはありません
+No effects in this working set	この中にエフェクトはありません
+No effects installed	エフェクトが導入されていません
+Try another search or clear the package filter.	別の語で検索するか、パッケージの絞り込みを解除してください。
+The active and default configs do not list any effects yet.	使用中と既定の設定にはまだエフェクトがありません。
+Add shader directories in Shaders, then rescan to find effects.	「シェーダー」でフォルダーを追加し、再スキャンしてください。
+Clear search and filters	検索と絞り込みを解除
+Remove one extra copy	コピーを一つ減らす
+Remove an effect or pending copy to free a slot	エフェクトか待機中のコピーを削除して空けてください
+Add one extra copy	コピーを一つ増やす
+Add or remove this copy.	このコピーを追加・削除します。
+Add or remove this effect and all %s copies together.	このエフェクトと %s 個のコピーをまとめて追加・削除します。
+Queued effects appear here. Use a row switch or + to add copies.	追加予定のエフェクトがここに並びます。スイッチか + でコピーを追加できます。
+Add	追加
+Add %s effect	%s 個のエフェクトを追加
+Add %s effects	%s 個のエフェクトを追加
+%s result	%s 件
+%s results	%s 件
+Get more effects	エフェクトを入手
+Textures	テクスチャ
+Other	その他
+Saved configs	保存した設定
+Load a saved setup. The default config is applied on launch.	保存した構成を読み込みます。既定の設定は起動時に適用されます。
+Default	既定
+Active	使用中
+This is the default config	これは既定の設定です
+Set as default	既定にする
+Set "%s" as the default config.	「%s」を既定の設定にしました。
+The active and default configs are protected	使用中と既定の設定は保護されています
+Delete this config	この設定を削除
+Loading config "%s".	設定「%s」を読み込み中。
+No saved configs yet	保存した設定はまだありません
+Use Save in the config bar to create one.	設定バーの「保存」で作成できます。
+Delete this config?	この設定を削除しますか？
+"%s" will be permanently deleted. This can't be undone.	「%s」を完全に削除します。元に戻せません。
+Delete config	設定を削除
+The active and default configs can't be deleted.	使用中と既定の設定は削除できません。
+Deleted config "%s".	設定「%s」を削除しました。
+Back	戻る
+Credits	クレジット
+Report issues:	不具合の報告:
+Type in manually...	手入力...
+Custom value: 	指定値: 
+Custom values: 	指定値: 
+Current range: [%s, %s]	現在の範囲: [%s, %s]
+Components: %s (comma-separated)	成分: %s 個（カンマ区切り）
+Components: %s (comma-separated integers)	成分: %s 個（整数、カンマ区切り）
+Components: %s (comma-separated unsigned integers)	成分: %s 個（符号なし整数、カンマ区切り）
+OK	OK
+Depth shaders	深度シェーダー
+Depth	深度
+Failed shaders	失敗したシェーダー
+Failed	失敗
+Safe shaders	安全なシェーダー
+Passed	合格
+Get effects	エフェクトを入手
+Add shader packs and scan them for ReShade effects.	シェーダーパックを追加して ReShade エフェクトを探します。
+Shader directories	シェーダーフォルダー
+Each folder is scanned for its Shaders/ and Textures/ subfolders.	各フォルダーの Shaders/ と Textures/ を調べます。
+No shader directories	シェーダーフォルダーがありません
+Browse to a shader pack folder, then rescan to discover its paths.	シェーダーパックのフォルダーを選び、再スキャンしてください。
+Remove this directory	このフォルダーを外す
+Added shader directory. Rescan to discover its paths.	フォルダーを追加しました。再スキャンしてパスを検出してください。
+Discovered paths	検出したパス
+Rescan refreshes these lists. Remove a path to exclude it from this pack.	再スキャンで一覧を更新します。除外するパスは削除してください。
+Shader paths	シェーダーのパス
+No shader paths discovered. Add a pack and rescan.	シェーダーが見つかりません。パックを追加して再スキャンしてください。
+Texture paths	テクスチャのパス
+No texture paths discovered. Add a pack and rescan.	テクスチャが見つかりません。パックを追加して再スキャンしてください。
+Remove this path	このパスを削除
+Shader test	シェーダーテスト
+Compile every unique .fx shader and separate failures from depth shaders.	すべての .fx をコンパイルし、失敗と深度シェーダーを分けます。
+That shader directory is already in the list.	そのフォルダーはすでに一覧にあります。
+Scan completed with errors	スキャンは完了しましたがエラーがあります

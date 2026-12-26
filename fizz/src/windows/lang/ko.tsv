@@ -1,0 +1,208 @@
+Effects	효과
+Shaders	셰이더
+Settings	설정
+About	정보
+Default: %s	기본값: %s
+Reset to default (%s)	기본값으로 되돌리기 (%s)
+Using default (%s)	기본값 사용 중 (%s)
+Modified from default	기본값에서 바뀜
+Reset to default	기본값으로
+Import ReShade preset	ReShade 프리셋 가져오기
+Failed to compile: %s	컴파일 실패: %s
+This effect has no adjustable parameters.	이 효과에는 조절할 항목이 없습니다.
+None	없음
+Could not save the active shader profile.	사용 중인 셰이더 프로필을 저장하지 못했습니다.
+Preset exported to %s	프리셋을 %s에 내보냈습니다
+Preset actions	프리셋 작업
+New preset...	새 프리셋...
+Import preset...	프리셋 가져오기...
+Export preset...	프리셋 내보내기...
+Rename...	이름 바꾸기...
+Delete...	삭제...
+Export ReShade preset	ReShade 프리셋 내보내기
+Rename shader preset	프리셋 이름 바꾸기
+Use a distinct name so this preset is easy to find.	나중에 찾기 쉬운 이름을 쓰세요.
+Name	이름
+Cancel	취소
+Rename	이름 바꾸기
+Renamed shader preset to "%s".	프리셋 이름을 "%s"(으)로 바꿨습니다.
+Delete this shader preset?	이 프리셋을 삭제할까요?
+This preset, "%s", will be deleted. This can't be undone.	프리셋 "%s"을(를) 삭제합니다. 되돌릴 수 없습니다.
+No, keep	아니요, 유지
+Yes, I'm sure	네, 삭제
+Deleted shader preset "%s".	프리셋 "%s"을(를) 삭제했습니다.
+New shader preset	새 프리셋
+Start from the current preset, then tune this copy.	현재 프리셋에서 시작해 이 사본을 조정하세요.
+Create	만들기
+Created shader preset "%s".	프리셋 "%s"을(를) 만들었습니다.
+Config:	구성:
+Preset:	프리셋:
+Save	저장
+Toggle keybind bound to %s	지정된 키: %s
+Master switch for every effect in this preset.	이 프리셋의 모든 효과를 켜고 끕니다.
+Clear all	모두 지우기
+Add effects...	효과 추가...
+Add effects	효과 추가
+Are you sure you want to clear all effects from this preset?	이 프리셋의 효과를 모두 지울까요?
+No effects in this preset	이 프리셋에 효과가 없습니다
+Add a ReShade effect to get started:	ReShade 효과를 추가해 시작하세요:
+Browse installed effects and add one to this preset.	설치된 효과를 둘러보고 이 프리셋에 추가하세요.
+failed to compile	컴파일 실패
+Drop here to move this effect.	여기에 놓아 효과를 옮깁니다.
+Moving this effect.	효과를 옮기는 중.
+Disable	끄기
+Enable	켜기
+Reset to Defaults	기본값으로 되돌리기
+Insert effects here...	여기에 효과 넣기...
+Remove	제거
+Effect Parameters	효과 설정
+No effects in this preset. Add effects to edit their parameters.	효과가 없습니다. 효과를 추가하면 설정을 바꿀 수 있습니다.
+Changes apply automatically	변경 사항이 자동 적용됩니다
+All changes applied	모두 적용됨
+Applying	적용 중
+Applying...	적용 중...
+Applying changes...	변경 사항 적용 중...
+Pending	대기 중
+Changes pending	적용할 변경 사항 있음
+Waiting for the effect chain to reload.	효과를 다시 불러오는 중입니다.
+Apply to send these changes to the effect chain.	적용을 눌러 효과에 반영하세요.
+The effect chain is reloading.	효과를 다시 불러오고 있습니다.
+Apply the current effect and parameter changes.	현재 효과와 설정 변경을 적용합니다.
+Apply	적용
+Imported shader preset "%s".	프리셋 "%s"을(를) 가져왔습니다.
+Controls, effect behaviour and appearance for this overlay.	이 메뉴의 조작, 효과 동작, 모양.
+Press a key...	키를 누르세요...
+Controls	조작
+Keybinds work while the overlay is open or hidden.	단축키는 메뉴가 열려 있든 숨겨져 있든 동작합니다.
+Toggle Effects	효과 켜기/끄기
+Enable or disable every effect in the active preset.	사용 중인 프리셋의 모든 효과를 켜거나 끕니다.
+Reload Config	구성 다시 불러오기
+Reload the active configuration from disk.	사용 중인 구성을 디스크에서 다시 읽습니다.
+Toggle Overlay	메뉴 열기/닫기
+Show or hide this overlay.	이 메뉴를 보이거나 숨깁니다.
+Block input while open	열려 있을 때 입력 차단
+Keep keyboard and mouse input inside the overlay.	키보드와 마우스 입력을 메뉴 안에 둡니다.
+Choose how the active preset starts and how edits reach the layer.	프리셋 시작 방식과 변경 적용 방식을 고릅니다.
+Enable effects on launch	시작할 때 효과 켜기
+Start the preset with its effect chain active.	프리셋의 효과를 켠 채로 시작합니다.
+Draw effects before the game HUD. Applied on the next launch.	게임 HUD보다 먼저 효과를 그립니다. 다음 실행부터 적용됩니다.
+Auto-apply changes	자동 적용
+Apply delay	적용 지연
+Performance	성능
+Tweak the FPS counter and maximum effect count.	FPS 카운터와 최대 효과 수를 조절합니다.
+Show FPS counter	FPS 카운터 표시
+Show your game's frame counter.	게임의 프레임 속도를 표시합니다.
+Extended frame info	자세한 프레임 정보
+Include 1% and 0.1% lows, plus real and generated frame rates.	1%, 0.1% 최저값과 실제·생성 프레임 속도를 표시합니다.
+FPS counter position	FPS 카운터 위치
+Top left	왼쪽 위
+Top right	오른쪽 위
+Bottom left	왼쪽 아래
+Bottom right	오른쪽 아래
+Max effects	최대 효과 수
+~%s MB at %sx%s. High values use significant VRAM.	약 %s MB(%sx%s). 값이 크면 VRAM을 많이 씁니다.
+~%s MB at %sx%s.	약 %s MB(%sx%s).
+Appearance	모양
+Customize Fizz's appearance to your liking.	Fizz의 모양을 취향대로 바꾸세요.
+Colors	색상
+Blur	흐림
+Shape and metrics	모양과 크기
+Navigation bar	탐색 막대
+Separate effect parameters	설정 따로 보기
+Open parameters in a tabbed sheet below the effect list.	목록 아래 탭 패널에서 설정을 엽니다.
+Theme file	테마 파일
+Depth buffer	깊이 버퍼
+Capture, selection and decoding controls for depth-based effects.	깊이 효과를 위한 캡처, 선택, 디코딩 설정.
+Open depth settings	깊이 설정 열기
+Capture, pin, decode	캡처, 고정, 디코딩
+Developer	개발자
+Open diagnostics	진단 열기
+Go back	뒤로
+Layout	배치
+Choose where the navigation dock sits and how its buttons group.	탐색 막대 위치와 버튼 묶는 방식을 고릅니다.
+Position	위치
+Top	위
+Bottom	아래
+Style	스타일
+Dock	도크
+Pill-shaped group of buttons	알약 모양 버튼 묶음
+Finish the open picker in Effects to continue.	계속하려면 효과에서 열린 선택기를 마치세요.
+Limit reached. Switch off or remove an effect to free a slot.	한도에 도달했습니다. 효과를 끄거나 제거하세요.
+Search effects...	효과 검색...
+Clear search	검색 지우기
+All	전체
+Recent	최근
+No matching effects	일치하는 효과가 없습니다
+No effects in this working set	이 모음에 효과가 없습니다
+No effects installed	설치된 효과가 없습니다
+Try another search or clear the package filter.	다른 검색어를 쓰거나 패키지 필터를 지워 보세요.
+The active and default configs do not list any effects yet.	사용 중 구성과 기본 구성에 아직 효과가 없습니다.
+Add shader directories in Shaders, then rescan to find effects.	셰이더에서 폴더를 추가한 뒤 다시 검색하세요.
+Clear search and filters	검색과 필터 지우기
+Remove one extra copy	사본 하나 제거
+Remove an effect or pending copy to free a slot	효과나 대기 중인 사본을 제거해 자리를 만드세요
+Add one extra copy	사본 하나 추가
+Add or remove this copy.	이 사본을 추가하거나 제거합니다.
+Add or remove this effect and all %s copies together.	이 효과와 사본 %s개를 함께 추가하거나 제거합니다.
+Queued effects appear here. Use a row switch or + to add copies.	대기 중인 효과가 여기 표시됩니다. 스위치나 +로 사본을 추가하세요.
+Add	추가
+Add %s effect	효과 %s개 추가
+Add %s effects	효과 %s개 추가
+%s result	결과 %s개
+%s results	결과 %s개
+Get more effects	효과 더 받기
+Textures	텍스처
+Other	기타
+Saved configs	저장한 구성
+Load a saved setup. The default config is applied on launch.	저장한 설정을 불러옵니다. 기본 구성은 시작할 때 적용됩니다.
+Default	기본
+Active	사용 중
+This is the default config	기본 구성입니다
+Set as default	기본으로 설정
+Set "%s" as the default config.	"%s"을(를) 기본 구성으로 설정했습니다.
+The active and default configs are protected	사용 중 구성과 기본 구성은 보호됩니다
+Delete this config	이 구성 삭제
+Loading config "%s".	구성 "%s"을(를) 불러오는 중.
+No saved configs yet	아직 저장한 구성이 없습니다
+Use Save in the config bar to create one.	구성 막대의 저장으로 만드세요.
+Delete this config?	이 구성을 삭제할까요?
+"%s" will be permanently deleted. This can't be undone.	"%s"을(를) 영구 삭제합니다. 되돌릴 수 없습니다.
+Delete config	구성 삭제
+The active and default configs can't be deleted.	사용 중 구성과 기본 구성은 삭제할 수 없습니다.
+Deleted config "%s".	구성 "%s"을(를) 삭제했습니다.
+Back	뒤로
+Credits	만든 사람
+Report issues:	문제 신고:
+Type in manually...	직접 입력...
+Custom value: 	사용자 값: 
+Custom values: 	사용자 값: 
+Current range: [%s, %s]	현재 범위: [%s, %s]
+Components: %s (comma-separated)	구성 요소 %s개(쉼표로 구분)
+Components: %s (comma-separated integers)	구성 요소 %s개(정수, 쉼표로 구분)
+Components: %s (comma-separated unsigned integers)	구성 요소 %s개(부호 없는 정수, 쉼표로 구분)
+OK	확인
+Depth shaders	깊이 셰이더
+Depth	깊이
+Failed shaders	실패한 셰이더
+Failed	실패
+Safe shaders	안전한 셰이더
+Passed	통과
+Get effects	효과 받기
+Add shader packs and scan them for ReShade effects.	셰이더 팩을 추가하고 ReShade 효과를 검색하세요.
+Shader directories	셰이더 폴더
+Each folder is scanned for its Shaders/ and Textures/ subfolders.	각 폴더의 Shaders/ 와 Textures/ 하위 폴더를 검색합니다.
+No shader directories	셰이더 폴더가 없습니다
+Browse to a shader pack folder, then rescan to discover its paths.	셰이더 팩 폴더를 고른 뒤 다시 검색하세요.
+Remove this directory	이 폴더 제거
+Added shader directory. Rescan to discover its paths.	셰이더 폴더를 추가했습니다. 다시 검색해 경로를 찾으세요.
+Discovered paths	찾은 경로
+Rescan refreshes these lists. Remove a path to exclude it from this pack.	다시 검색하면 목록이 갱신됩니다. 제외할 경로는 제거하세요.
+Shader paths	셰이더 경로
+No shader paths discovered. Add a pack and rescan.	찾은 셰이더가 없습니다. 팩을 추가하고 다시 검색하세요.
+Texture paths	텍스처 경로
+No texture paths discovered. Add a pack and rescan.	찾은 텍스처가 없습니다. 팩을 추가하고 다시 검색하세요.
+Remove this path	이 경로 제거
+Shader test	셰이더 테스트
+Compile every unique .fx shader and separate failures from depth shaders.	모든 .fx를 컴파일해 실패와 깊이 셰이더를 나눕니다.
+That shader directory is already in the list.	그 셰이더 폴더는 이미 목록에 있습니다.
+Scan completed with errors	검색이 오류와 함께 끝났습니다

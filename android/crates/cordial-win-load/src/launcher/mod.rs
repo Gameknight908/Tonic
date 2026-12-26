@@ -46,6 +46,14 @@ impl Loader {
         None
     }
 
+    pub fn setup(_: &Settings, _: bool) -> Option<Loader> {
+        None
+    }
+
+    pub fn choose(&self) -> Option<serde_json::Value> {
+        None
+    }
+
     pub fn cancelled(&self) -> bool {
         false
     }
@@ -445,6 +453,9 @@ mod window {
         let dwm = backdrop(window, settings.0.get("backdrop").and_then(Value::as_str).unwrap_or("mica"));
         let state = json!({
             "values": settings.0,
+            "languages": crate::i18n::LANGUAGES,
+            "system_language": crate::i18n::system(),
+            "tables": crate::i18n::tables(),
             "dwm": dwm,
             "shaders": crate::shaders::installed(),
             "mac": mac::settings(),

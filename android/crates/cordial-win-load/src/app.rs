@@ -19,6 +19,7 @@ use crate::launcher::{self, Choice, Loader, Waited};
 use crate::{mac, paths};
 use crate::settings::{Settings, PROFILES};
 use crate::update;
+use crate::{i18n, installer};
 
 /// The engine and the base APK from an earlier run.
 fn installed(record: &Path) -> Option<(PathBuf, PathBuf)> {
@@ -168,7 +169,7 @@ impl Run {
         Ok(if status.success() {
             Ended::Fine
         } else {
-            Ended::Failed(format!("Roblox stopped ({status})."), self.log)
+            Ended::Failed(stopped_with(status), self.log)
         })
     }
 }
@@ -251,14 +252,14 @@ fn start() -> Result<(), (String, Option<PathBuf>)> {
                     };
                     let Some(account) = account else {
                         match asked {
-                            Some(n) => tell(&format!("Account {n} is already running.")),
-                            None => tell(all_taken(several)),
+                            Some(n) => tell(&said("Account {} is already running.").replace("{}", &n.to_string())),
+                            None => tell(&said(all_taken(several))),
                         }
                         continue;
                     };
                     let shaders = settings.account_option("mac", account, "shaders").and_then(Value::as_bool);
                     let renderer = settings.account_option("mac", account, "renderer").and_then(Value::as_str);
-                    crate::shaders::choose_menu_key(settings.word("shader_key"));
+                    crate::shaders::choose(settings.word("shader_key"), settings.word("language"));
                     let (mut child, log) = match mac::launch(account, shaders, renderer) {
                         Ok(started) => started,
                         Err(e) => {
@@ -277,7 +278,7 @@ fn start() -> Result<(), (String, Option<PathBuf>)> {
                     }
                     let mut watch = move || match child.wait() {
                         Ok(status) if !status.success() => {
-                            tell(&format!("Roblox stopped ({status}).\n\nSend this file:\n{}", log.display()))
+                            tell(&send_this(&stopped_with(status), &log))
                         }
                         Ok(_) => {}
                         Err(e) => tell(&format!("could not wait for Roblox: {e}")),
@@ -313,7 +314,7 @@ fn start() -> Result<(), (String, Option<PathBuf>)> {
             if unwatched || !wanted {
                 return Err(fail(why.to_owned()));
             }
-            tell(why);
+            tell(&said(why));
             continue;
         };
         // A Roblox that is in use stays where it is.
@@ -367,7 +368,7 @@ fn start() -> Result<(), (String, Option<PathBuf>)> {
             // Straight back to the window, for the next one.
             let roblox = roblox.clone();
             let waiting = std::thread::spawn(move || match run.wait(&roblox) {
-                Ok(Ended::Failed(why, log)) => tell(&format!("{why}\n\nSend this file:\n{}", log.display())),
+                Ok(Ended::Failed(why, log)) => tell(&send_this(&why, &log)),
                 Ok(_) => {}
                 Err(e) => tell(&e),
             });
@@ -397,6 +398,20 @@ fn start() -> Result<(), (String, Option<PathBuf>)> {
     Ok(())
 }
 
+/// `english` in the chosen language, for a message box.
+fn said(english: &str) -> String {
+    i18n::tr(i18n::of(Settings::load().word("language")), english)
+}
+
+fn stopped_with(status: std::process::ExitStatus) -> String {
+    said("Roblox stopped ({}).").replace("{}", &status.to_string())
+}
+
+/// `why`, and the log that says more.
+fn send_this(why: &str, log: &Path) -> String {
+    format!("{why}\n\n{}\n{}", said("Send this file:"), log.display())
+}
+
 #[cfg(windows)]
 fn tell(message: &str) {
     use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR};
@@ -409,13 +424,85 @@ fn tell(message: &str) {
 #[cfg(not(windows))]
 fn tell(_message: &str) {}
 
+/// TonicSetup.exe: asks what to install, installs it and starts it.
+fn setup() -> ExitCode {
+    console::close_if_ours();
+    let mut settings = Settings::load();
+    let Some(window) = Loader::setup(&settings, installer::installed_program().is_file()) else {
+        tell("Tonic's setup could not open its window. Is Microsoft Edge WebView2 installed?");
+        return ExitCode::FAILURE;
+    };
+    let Some(choice) = window.choose() else { return ExitCode::SUCCESS };
+    settings.0.insert("language".into(), choice["language"].clone());
+    if let Err(e) = settings.save() {
+        println!("settings not saved: {e}");
+    }
+    let wanted = |key: &str| choice[key].as_bool().unwrap_or(true);
+    let choices = installer::Choices {
+        start_menu: wanted("start_menu"),
+        desktop: wanted("desktop"),
+        mac: wanted("mac"),
+        fizz: wanted("fizz"),
+    };
+    let installed = window.during(&Cancel::new(), |say| installer::install(choices, say));
+    drop(window);
+    let started = installed.and_then(|program| {
+        let mut next = Command::new(&program);
+        console::none_for(&mut next);
+        next.spawn().map(drop).map_err(|e| format!("installed, but it did not start: {e}"))
+    });
+    match started {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            tell(&i18n::tr(i18n::of(settings.word("language")), &e));
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// `--uninstall`, as Windows' list of apps runs it.
+pub fn uninstall() -> ExitCode {
+    console::close_if_ours();
+    let settings = Settings::load();
+    let language = i18n::of(settings.word("language"));
+    if installer::in_use() {
+        tell(&i18n::tr(language, "Close Roblox first, then remove Tonic."));
+        return ExitCode::FAILURE;
+    }
+    if confirm(&i18n::tr(language, "Remove Tonic from this computer?")) {
+        installer::remove(confirm(&i18n::tr(language, "Also delete your accounts, settings and mods?")));
+    }
+    ExitCode::SUCCESS
+}
+
+/// A yes or no, with no as what Enter picks.
+#[cfg(windows)]
+fn confirm(question: &str) -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, IDYES, MB_DEFBUTTON2, MB_ICONQUESTION, MB_YESNO};
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let (text, title) = (wide(question), wide("Tonic"));
+    // SAFETY: two NUL-terminated strings that live through the call.
+    let answer = unsafe {
+        MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2)
+    };
+    answer == IDYES
+}
+
+#[cfg(not(windows))]
+fn confirm(_question: &str) -> bool {
+    false
+}
+
 pub fn run() -> ExitCode {
     paths::adopt_old();
+    if installer::is_setup() {
+        return setup();
+    }
     match start() {
         Ok(()) => ExitCode::SUCCESS,
         Err((e, log)) => {
             let message = match log {
-                Some(log) => format!("{e}\n\nSend this file:\n{}", log.display()),
+                Some(log) => send_this(&e, &log),
                 None => e,
             };
             eprintln!("{message}");

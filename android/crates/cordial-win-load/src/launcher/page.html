@@ -144,6 +144,12 @@
   .box .buttons .btn { min-width:88px; }
 
   /* The window shown while Roblox starts. */
+  /* TonicSetup.exe's window. */
+  .setup { height:100vh; display:flex; flex-direction:column; justify-content:center; gap:10px; padding:14px 24px; overflow-y:auto; }
+  .setup .card { margin:0; }
+  .setup .row { min-height:42px; padding:6px 0; }
+  .setup .note { margin:0; text-align:center; }
+  .setup > .btn { height:40px; flex:none; }
   .loading { height:100vh; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; padding:12px 32px 16px;
     text-align:center; }
   .loading canvas { display:block; width:240px; height:252px; flex:none; }
@@ -192,6 +198,13 @@
 "use strict";
 const state = window.__launcher || { values: {}, mac: {}, devices: [], version: "", roblox: "", page: "home", dwm: false };
 const send = (message) => window.ipc.postMessage(JSON.stringify(message));
+
+// English is written here; the program hands over the other languages' words,
+// each found by its English.
+const words = () => (state.tables || {})[state.values.language || state.system_language] || {};
+const t = (english) => words()[english] ?? english;
+// One with blanks, each written {} and filled in order.
+const f = (english, ...parts) => t(english).replace(/\{\}/g, () => parts.shift());
 
 const toggle = (key, name, about, fallback = false) => ({ key, name, about, kind: "toggle", fallback });
 const choice = (key, name, about, choices) => ({ key, name, about, kind: "choice", choices });
@@ -310,6 +323,9 @@ const PAGES = {
   about: { name: "About", groups: [] },
   accounts: { name: "Accounts", icon: "person", groups: [] },
   launcher: { name: "Launcher", icon: "gear", groups: [
+    ["Language", [
+      choice("language", "Language", "Also used by the Fizz menu, from the next Play.",
+        [["", "System default"], ...(state.languages || [])])]],
     ["Accounts", [
       toggle("multi_instance", "Multi instance", "Keeps this window open so you can launch again. Each copy uses its own account.")]],
     ["Mods", [
@@ -396,7 +412,10 @@ const PAGES = {
 
 function el(tag, attributes = {}, ...children) {
   const node = Object.assign(document.createElement(tag), attributes);
-  node.append(...children.filter((c) => c !== null));
+  for (const key of ["title", "placeholder", "ariaLabel"]) {
+    if (attributes[key]) node[key] = t(attributes[key]);
+  }
+  node.append(...children.filter((c) => c !== null).map((c) => (typeof c === "string" ? t(c) : c)));
   return node;
 }
 
@@ -405,6 +424,8 @@ function set(key, value) {
   if (key === "backdrop") document.body.classList.toggle("solid", value === "solid" || !state.dwm);
   if (key === "animations") document.body.classList.toggle("still", !value);
   send({ set: key, value });
+  // Every word on the page changes with it.
+  if (key === "language") go(shown);
   // The account bar shows the chosen ones, with their pictures.
   if (key === "profile" || key === "profile_mac") {
     send({ picture: key === "profile_mac", account: Number(value) });
@@ -496,7 +517,7 @@ window.picked = (key, value, background) => {
 // The mods that will not show, so that a wrong name is not a mystery.
 function unused() {
   const all = state.mods_unused;
-  const shown = all.slice(0, 20).join("\n") + (all.length > 20 ? "\nand " + (all.length - 20) + " more" : "");
+  const shown = all.slice(0, 20).join("\n") + (all.length > 20 ? "\n" + f("and {} more", all.length - 20) : "");
   return el("div", { className: "row" }, el("div", { className: "t" }, "Files not used everywhere",
     el("p", { className: "note" }, shown)));
 }
@@ -568,9 +589,9 @@ function parseFlags(text) {
   if (!body.endsWith("}")) body = body.replace(/,\s*$/, "") + "}";
   let parsed = JSON.parse(body.replace(/,(\s*})/g, "$1"));
   if (parsed && typeof parsed.fflags === "object" && parsed.fflags) parsed = parsed.fflags;
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("That is not a list of flags.");
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error(t("That is not a list of flags."));
   return Object.fromEntries(Object.entries(parsed).map(([name, value]) => {
-    if (value === null || typeof value === "object") throw new Error(name + " needs text, a number or true/false.");
+    if (value === null || typeof value === "object") throw new Error(f("{} needs text, a number or true/false.", name));
     return [name.trim(), word(value)];
   }));
 }
@@ -638,8 +659,8 @@ function editor(id) {
     const clash = Object.keys(list).filter((name) => name in flags && flags[name] !== list[name]);
     if (!clash.length) return keep({ ...flags, ...list });
     ask({
-      title: clash.length === 1 ? "1 flag is already set" : clash.length + " flags are already set",
-      text: clash.slice(0, 8).join(", ") + (clash.length > 8 ? " and more" : ""),
+      title: clash.length === 1 ? "1 flag is already set" : f("{} flags are already set", clash.length),
+      text: clash.length > 8 ? f("{} and more", clash.slice(0, 8).join(", ")) : clash.join(", "),
       ok: "Replace", then: () => keep({ ...flags, ...list }),
       other: "Keep mine", otherwise: () => keep({ ...list, ...flags }),
     });
@@ -682,22 +703,23 @@ function editor(id) {
   const fill = () => {
     const all = Object.entries(flags);
     const listed = all.filter(([name]) => name.toLowerCase().includes(search.toLowerCase()));
-    count.textContent = (search ? listed.length + " of " : "") + all.length + (all.length === 1 ? " flag" : " flags");
+    const total = f(all.length === 1 ? "{} flag" : "{} flags", all.length);
+    count.textContent = search ? f("{} of {}", listed.length, total) : total;
     table.replaceChildren(...(listed.length ? [el("div", { className: "flag head" }, el("span"), el("span", {}, "Name"), el("span", {}, "Value"), el("span"))]
       : [el("p", { className: "note" }, all.length ? "Nothing matches." : "No flags yet. Add one, or drop a JSON file here.")]),
       ...listed.map(([name, value]) => {
-        const box = el("input", { type: "checkbox", checked: picked.has(name), ariaLabel: "Select " + name });
+        const box = el("input", { type: "checkbox", checked: picked.has(name), ariaLabel: f("Select {}", name) });
         box.onchange = () => { box.checked ? picked.add(name) : picked.delete(name); drop.disabled = !picked.size; };
         const nameBox = el("input", { type: "text", value: name, ariaLabel: "Flag name", spellcheck: false });
         nameBox.onchange = () => {
           const to = nameBox.value.trim();
           if (!to || to === name) { nameBox.value = name; return; }
-          if (to in flags) { nameBox.value = name; return complain(to + " is already in the list."); }
+          if (to in flags) { nameBox.value = name; return complain(f("{} is already in the list.", to)); }
           keep(Object.fromEntries(Object.entries(flags).map(([n, v]) => (n === name ? [to, v] : [n, v]))));
         };
-        const valueBox = el("input", { type: "text", value, ariaLabel: "Value of " + name, spellcheck: false });
+        const valueBox = el("input", { type: "text", value, ariaLabel: f("Value of {}", name), spellcheck: false });
         valueBox.onchange = () => keep({ ...flags, [name]: valueBox.value.trim() });
-        const remove = el("button", { className: "arrow", ariaLabel: "Delete " + name }, "✕");
+        const remove = el("button", { className: "arrow", ariaLabel: f("Delete {}", name) }, "✕");
         remove.onclick = () => keep(Object.fromEntries(Object.entries(flags).filter(([n]) => n !== name)));
         const wrong = problem(name, value);
         return el("div", { className: "flag" }, box, nameBox, valueBox, remove, wrong ? el("small", {}, wrong) : null);
@@ -749,7 +771,7 @@ const chosen = (client) => Number(client === "mac" ? state.values.profile_mac ||
 const profiles = () => Array.from({ length: state.profiles || 8 }, (_, i) => i + 1);
 const signedIn = (client, n) => ((state.who || [])[n - 1] || {})[client] || null;
 const running = (client, n) => !!((state.who || [])[n - 1] || {})[client + "_running"];
-const called = (it) => !it ? "Not signed in" : it.display || it.name || "Signed in";
+const called = (it) => !it ? t("Not signed in") : it.display || it.name || t("Signed in");
 
 function choose(client, n) {
   // Picking Android's leaves the Mac's where it was.
@@ -764,24 +786,31 @@ function choose(client, n) {
 let dropped = null;
 let opened = null;
 
+// Which profile of which client, whose it is and whether it is playing.
+function profileLine(client, n) {
+  const it = signedIn(client, n);
+  return f("{}, profile {}", CLIENTS[client], n) + (it && it.name ? ", @" + it.name : "") +
+    (running(client, n) ? ", " + t("running") : "");
+}
+
 // One account: its picture, its name and which profile of which client it is.
 function face(client, n) {
   const it = signedIn(client, n);
   return [
     it && it.picture ? el("img", { src: it.picture, alt: "" }) : el("div", { className: "blank" }, icon(client)),
     el("div", { className: "names" }, el("span", {}, called(it)),
-      el("small", {}, CLIENTS[client] + ", profile " + n + (it && it.name ? ", @" + it.name : "") + (running(client, n) ? ", running" : "")))];
+      el("small", {}, profileLine(client, n)))];
 }
 
 // Who the launch buttons start, with an arrow for each client to pick another.
 function who() {
   const row = (client) => {
-    const arrow = el("button", { className: "arrow" + (dropped === client ? " on" : ""), ariaLabel: "Choose the " + CLIENTS[client] + " account" }, icon("down"));
+    const arrow = el("button", { className: "arrow" + (dropped === client ? " on" : ""), ariaLabel: f("Choose the {} account", CLIENTS[client]) }, icon("down"));
     arrow.onclick = () => { dropped = dropped === client ? null : client; opened = dropped; go(shown); };
     const list = dropped !== client ? null : el("div", { className: "drop" + (opened === client ? " enter" : "") }, ...profiles().map((n) => {
       const it = signedIn(client, n);
       const b = el("button", { className: n === chosen(client) ? "on" : "" }, el("span", {}, called(it)),
-        el("small", {}, "Profile " + n + (it && it.name ? ", @" + it.name : "") + (running(client, n) ? ", running" : "")));
+        el("small", {}, f("Profile {}", n) + (it && it.name ? ", @" + it.name : "") + (running(client, n) ? ", " + t("running") : "")));
       b.onclick = () => { dropped = null; choose(client, n); };
       return b;
     }));
@@ -840,15 +869,15 @@ function launch(client, named) {
     const where = playing(client, n);
     if (!where) return then();
     question("This account is already playing",
-      called(signedIn(client, n)) + " is running on " + CLIENTS[where[0]] + " profile " + where[1] +
-      ". Roblox can disconnect one of them.", "Launch anyway", then);
+      f("{} is running on {} profile {}. Roblox can disconnect one of them.",
+        called(signedIn(client, n)), CLIENTS[where[0]], where[1]), "Launch anyway", then);
   };
   const n = named || chosen(client);
   // With one copy allowed, the program itself says why it cannot start.
   if (!running(client, n) || !state.values.multi_instance) return same(n, () => start(named));
   const free = profiles().find((m) => !running(client, m));
   if (!free) return ask({ title: "Every profile is running", text: "Close a game first.", cancel: null });
-  question("Profile " + n + " is already running", "Launch profile " + free + " instead?", "Launch profile " + free,
+  question(f("Profile {} is already running", n), f("Launch profile {} instead?", free), f("Launch profile {}", free),
     () => same(free, () => start(free)));
 }
 
@@ -899,8 +928,8 @@ function manager() {
     const launch = el("button", { className: "btn primary", disabled: !usable || running(client, n) }, "Launch");
     launch.onclick = () => launchAccount(client, n);
     const out = el("button", { className: "btn" }, "Sign out");
-    out.onclick = () => ask({ title: "Sign out of " + called(signedIn(client, n)) + "?",
-      text: "This clears everything the " + CLIENTS[client] + " client saved for this account.", ok: "Sign out", then: () => reset(client, n) });
+    out.onclick = () => ask({ title: f("Sign out of {}?", called(signedIn(client, n))),
+      text: f("This clears everything the {} client saved for this account.", CLIENTS[client]), ok: "Sign out", then: () => reset(client, n) });
     card.append(launch, out);
     return card;
   });
@@ -908,9 +937,9 @@ function manager() {
   const add = el("button", { className: "btn primary", disabled: !usable || !free }, "Add account");
   add.onclick = () => launchAccount(client, free);
   return [clients,
-    ...(cards.length ? cards : [el("p", { className: "note" }, "No " + CLIENTS[client] + " accounts yet.")]),
+    ...(cards.length ? cards : [el("p", { className: "note" }, f("No {} accounts yet.", CLIENTS[client]))]),
     el("div", { className: "row" }, el("div", { className: "t" }, "Add an account",
-      el("p", {}, free ? "Opens profile " + free + " so you can sign in inside Roblox." : "All profiles are in use.")), add)];
+      el("p", {}, free ? f("Opens profile {} so you can sign in inside Roblox.", free) : "All profiles are in use.")), add)];
 }
 
 // Called by the program once an account's picture has arrived.
@@ -922,9 +951,9 @@ window.pictured = (client, n, picture) => {
 // The small window: what to launch, and the way to the settings.
 function menu() {
   const stack = el("div", { className: "stack" },
-    el("div", { className: "brand" }, logo(), el("div", {}, el("b", {}, "Tonic"), el("small", {}, "Version " + state.version))),
+    el("div", { className: "brand" }, logo(), el("div", {}, el("b", {}, "Tonic"), el("small", {}, f("Version {}", state.version)))),
     button("launch primary", "android", "Launch Android", () => launch("android"),
-      state.roblox ? "Cordial, Roblox " + state.roblox : "Cordial, downloads Roblox first"),
+      state.roblox ? f("Cordial, Roblox {}", state.roblox) : "Cordial, downloads Roblox first"),
     button("launch", "mac", "Launch Mac", state.mac_built ? () => launch("mac") : null,
       state.mac_built ? "Nightcap, Roblox for macOS" : "Not built yet"),
     el("div", { className: "pair" },
@@ -944,8 +973,8 @@ function content(id) {
   const main = el("main", {}, el("h1", {}, icon(page.icon || id), page.name));
   if (id === "about") {
     main.append(el("img", { src: "data:image/svg+xml;charset=utf-8," + encodeURIComponent(state.wordmark), alt: "Tonic", width: 320 }));
-    main.append(el("p", { className: "note" }, "Tonic " + state.version +
-      "\nBuilt on Cordial. Settings layout after Nightcap, look after Acrobat UI.\nNot made or endorsed by Roblox."));
+    main.append(el("p", { className: "note" }, "Tonic " + state.version + "\n" +
+      t("Built on Cordial. Settings layout after Nightcap, look after Acrobat UI.\nNot made or endorsed by Roblox.")));
   }
   if (id === "accounts") main.append(...manager());
   if (id === "flags" || id === "mac_flags") main.append(...editor(id));
@@ -1003,7 +1032,7 @@ function loading() {
 window.progress = (text, percent) => {
   const status = document.getElementById("status");
   if (!status) return;
-  status.textContent = text + (percent === null ? "" : " " + percent + "%");
+  status.textContent = t(text) + (percent === null ? "" : " " + percent + "%");
   art.progress(percent);
 };
 
@@ -1013,6 +1042,40 @@ window.ready = () => {
   document.querySelector(".loading").classList.add("leaving");
   art.ready();
 };
+
+// TonicSetup.exe's window: the language, what to install, and the button.
+const wanted = { start_menu: true, desktop: true, mac: true, fizz: true };
+function setup() {
+  const language = el("select", { ariaLabel: "Language" }, ...[["", "System default"], ...(state.languages || [])]
+    .map(([value, label]) => el("option", { value }, label)));
+  language.value = state.values.language || "";
+  const root = el("div", { className: "setup" });
+  language.onchange = () => { state.values.language = language.value; root.replaceWith(setup()); };
+  const row = (key, name, about) => {
+    const b = el("button", { className: "switch" + (wanted[key] ? " on" : ""), ariaLabel: name });
+    b.onclick = () => { wanted[key] = b.classList.toggle("on"); };
+    return el("div", { className: "row" }, el("div", { className: "t" }, name, about ? el("p", {}, about) : null), b);
+  };
+  const install = el("button", { className: "btn primary" }, state.update ? "Update" : "Install");
+  install.onclick = () => {
+    send({ act: "install", language: language.value, ...wanted });
+    state.status = "Installing";
+    const progress = loading();
+    progress.querySelector("button").remove();
+    root.replaceWith(progress);
+  };
+  root.append(
+    el("div", { className: "brand" }, logo(), el("div", {}, el("b", {}, "Tonic"), el("small", {}, f("Version {}", state.version)))),
+    el("section", { className: "card" },
+      el("div", { className: "row" }, el("div", { className: "t" }, "Language"), language),
+      row("start_menu", "Start menu shortcut"),
+      row("desktop", "Desktop shortcut"),
+      row("mac", "Mac client", "Roblox for macOS, beside Android."),
+      row("fizz", "Fizz", "ReShade effects with depth. Stays off until you turn it on.")),
+    el("p", { className: "note" }, "Installs to your own Windows account. No administrator needed."),
+    install);
+  return root;
+}
 
 // The small window is made as tall as what is in it.
 let tall = 0;
@@ -1058,6 +1121,7 @@ document.addEventListener("drop", (event) => event.preventDefault());
 document.body.classList.toggle("solid", !state.dwm || state.values.backdrop === "solid");
 document.body.classList.toggle("still", state.values.animations === false);
 if (state.page === "loading") document.getElementById("app").replaceChildren(loading());
+else if (state.page === "setup") document.getElementById("app").replaceChildren(setup());
 else {
   go(PAGES[state.page] ? state.page : "home");
   if (window.ResizeObserver) {

@@ -312,5 +312,7 @@
 "Start over": "Recomeçar",
 "Nothing matches.": "Nada encontrado.",
 "Expects True or False.": "Espera True ou False.",
-"Tonic's": "O do Tonic"
+"Tonic's": "O do Tonic",
+"Tonic needs Microsoft Edge WebView2, which this PC does not have. Download and install it now?": "O Tonic precisa do Microsoft Edge WebView2, que este computador não tem. Baixar e instalar agora?",
+"WebView2 could not be installed. Check your internet connection and run the setup again.": "Não foi possível instalar o WebView2. Verifique a internet e rode a instalação de novo."
 }

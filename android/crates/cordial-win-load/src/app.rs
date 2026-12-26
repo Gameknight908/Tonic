@@ -436,6 +436,19 @@ fn tell(_message: &str) {}
 fn setup() -> ExitCode {
     console::close_if_ours();
     let mut settings = Settings::load();
+    #[cfg(windows)]
+    if wry::webview_version().is_err() {
+        let language = i18n::of(settings.word("language"));
+        // Enter says yes: nothing works without it.
+        if !ask(&i18n::tr(language, "Tonic needs Microsoft Edge WebView2, which this PC does not have. Download and install it now?"), true) {
+            return ExitCode::SUCCESS;
+        }
+        if let Err(e) = installer::install_webview() {
+            let help = i18n::tr(language, "WebView2 could not be installed. Check your internet connection and run the setup again.");
+            tell(&format!("{help}\n\n{e}"));
+            return ExitCode::FAILURE;
+        }
+    }
     let Some(window) = Loader::setup(&settings, installer::installed_program().is_file()) else {
         tell("Tonic's setup could not open its window. Is Microsoft Edge WebView2 installed?");
         return ExitCode::FAILURE;
@@ -484,20 +497,26 @@ pub fn uninstall() -> ExitCode {
 }
 
 /// A yes or no, with no as what Enter picks.
-#[cfg(windows)]
 fn confirm(question: &str) -> bool {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, IDYES, MB_DEFBUTTON2, MB_ICONQUESTION, MB_YESNO};
+    ask(question, false)
+}
+
+/// A yes or no, where Enter picks `yes`.
+#[cfg(windows)]
+fn ask(question: &str, yes: bool) -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, IDYES, MB_DEFBUTTON1, MB_DEFBUTTON2, MB_ICONQUESTION, MB_YESNO};
     let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
     let (text, title) = (wide(question), wide("Tonic"));
     // SAFETY: two NUL-terminated strings that live through the call.
     let answer = unsafe {
-        MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2)
+        let enter = if yes { MB_DEFBUTTON1 } else { MB_DEFBUTTON2 };
+        MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_YESNO | MB_ICONQUESTION | enter)
     };
     answer == IDYES
 }
 
 #[cfg(not(windows))]
-fn confirm(_question: &str) -> bool {
+fn ask(_question: &str, _yes: bool) -> bool {
     false
 }
 

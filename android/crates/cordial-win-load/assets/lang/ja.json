@@ -312,5 +312,7 @@
 "Start over": "最初からやり直す",
 "Nothing matches.": "該当なし。",
 "Expects True or False.": "True か False を入力してください。",
-"Tonic's": "Tonic の ID"
+"Tonic's": "Tonic の ID",
+"Tonic needs Microsoft Edge WebView2, which this PC does not have. Download and install it now?": "Tonic には Microsoft Edge WebView2 が必要ですが、この PC にはありません。今ダウンロードしてインストールしますか？",
+"WebView2 could not be installed. Check your internet connection and run the setup again.": "WebView2 をインストールできませんでした。インターネット接続を確認して、もう一度セットアップしてください。"
 }

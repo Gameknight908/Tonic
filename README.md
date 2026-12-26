@@ -75,7 +75,7 @@ build\            everything made on the way; safe to delete
 
 Then run `dist\TonicSetup.exe` to install, or `dist\Tonic.exe` to run it where it is.
 
-The installer puts Tonic in `%LOCALAPPDATA%\Tonic\app`, laid out the same way, without needing an administrator, offers Start menu and desktop shortcuts, the Mac client and Fizz, and adds Tonic to Windows' list of installed apps.
+The installer puts Tonic in `%LOCALAPPDATA%\Tonic\app`, laid out the same way, without needing an administrator, installs Microsoft's WebView2 if the PC has none, offers Start menu and desktop shortcuts, the Mac client and Fizz, and adds Tonic to Windows' list of installed apps.
 
 ## Files and accounts
 

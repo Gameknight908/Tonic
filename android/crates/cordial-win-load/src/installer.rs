@@ -135,6 +135,37 @@ fn register(program: &Path) {
     }
 }
 
+/// Microsoft's installer for WebView2, which `build.ps1 -Setup` puts in the
+/// payload, having checked Microsoft's signature on it.
+const WEBVIEW: &str = "MicrosoftEdgeWebview2Setup.exe";
+
+/// The entry `name` of the zip `payload`.
+fn member(payload: &[u8], name: &str) -> Result<Vec<u8>, String> {
+    let mut zip = zip::ZipArchive::new(Cursor::new(payload)).map_err(|e| format!("the setup file is damaged: {e}"))?;
+    let mut file = zip.by_name(name).map_err(|e| format!("{name}: {e}"))?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    Ok(bytes)
+}
+
+/// Installs WebView2, which the windows are drawn with and not every PC has.
+/// It downloads from Microsoft, for this user only unless run as administrator.
+pub fn install_webview() -> Result<(), String> {
+    let me = std::env::current_exe().map_err(|e| e.to_string())?;
+    let bytes = fs::read(&me).map_err(|e| format!("{}: {e}", me.display()))?;
+    let (at, length) = find(&mut Cursor::new(&bytes)).ok_or("this file has nothing to install")?;
+    let setup = member(&bytes[at as usize..(at + length) as usize], WEBVIEW)?;
+    let to = std::env::temp_dir().join(WEBVIEW);
+    fs::write(&to, setup).map_err(|e| format!("{}: {e}", to.display()))?;
+    let status = Command::new(&to).args(["/silent", "/install"]).status();
+    let _ = fs::remove_file(&to);
+    match status {
+        Ok(status) if status.success() => Ok(()),
+        Ok(status) => Err(format!("WebView2 was not installed ({status})")),
+        Err(e) => Err(format!("WebView2 was not installed: {e}")),
+    }
+}
+
 /// Installs from this program's payload. The installed program.
 pub fn install(choices: Choices, say: &dyn Fn(&str, Option<u8>)) -> Result<PathBuf, String> {
     if in_use() {
@@ -226,6 +257,16 @@ mod tests {
         file.extend_from_slice(MAGIC);
         assert_eq!(find(&mut Cursor::new(&file)), Some((7, 6)));
         assert_eq!(find(&mut Cursor::new(b"an ordinary program, with no payload")), None);
+    }
+
+    #[test]
+    fn one_file_is_read_out_of_the_payload() {
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        zip.start_file(WEBVIEW, zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(b"new").unwrap();
+        let payload = zip.finish().unwrap().into_inner();
+        assert_eq!(member(&payload, WEBVIEW).unwrap(), b"new");
+        assert!(member(&payload, "other").is_err());
     }
 
     #[test]

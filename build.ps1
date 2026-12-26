@@ -99,6 +99,13 @@ if ($Setup) {
     New-Item -ItemType Directory -Force $staging | Out-Null
     foreach ($client in 'android', 'mac') { Copy-Item (Join-Path $dist $client) (Join-Path $staging $client) -Recurse }
     Copy-Item (Join-Path $root 'LICENSE') (Join-Path $staging 'LICENSE.txt')
+    # Microsoft's installer for WebView2, for a PC without it (installer.rs).
+    $webview = Join-Path $staging 'MicrosoftEdgeWebview2Setup.exe'
+    Invoke-WebRequest -UseBasicParsing -OutFile $webview 'https://go.microsoft.com/fwlink/p/?LinkId=2124703'
+    $signed = Get-AuthenticodeSignature $webview
+    if ($signed.Status -ne 'Valid' -or $signed.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
+        throw 'the WebView2 installer is not signed by Microsoft'
+    }
     & (Join-Path $root 'fizz\src\windows\build.ps1') -Package (Join-Path $staging 'fizz')
     # A first install gets Tonic's look too; the installer keeps one already there.
     Copy-Item (Join-Path $root 'fizz\src\windows\theme.colors') (Join-Path $staging 'fizz\config\VKIntox')

@@ -1,0 +1,845 @@
+# Copyright 2026 CoderDayton
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# What darwin_gen.py reads from Apple's headers. After editing:
+#   tools/darwin-gen/darwin_gen.py fetch      (once)
+#   tools/darwin-gen/darwin_gen.py generate
+
+[target]
+triple = "x86_64-apple-macos13"
+# Darwin member names that are macros here get a trailing underscore.
+host_headers = ["dirent.h", "errno.h", "fcntl.h", "langinfo.h", "locale.h", "netdb.h", "poll.h", "signal.h", "sys/file.h",
+                "sys/mman.h", "sys/resource.h", "sys/socket.h", "sys/stat.h", "sys/statfs.h", "sys/time.h",
+                "sys/wait.h", "sys/xattr.h", "time.h", "unistd.h", "ifaddrs.h", "net/if.h", "netinet/in.h",
+                "netinet/tcp.h", "sys/un.h", "termios.h"]
+
+# enum: matched to host constants by name; for two names with one value, the first wins.
+[[enum]]
+name = "errno"
+headers = ["sys/errno.h"]
+match = "^E[A-Z0-9]+$"
+exclude = ["ELAST"]
+
+[[enum]]
+name = "fcntl_lock"
+headers = ["fcntl.h"]
+names = ["F_RDLCK", "F_UNLCK", "F_WRLCK"]
+
+[[enum]]
+name = "fcntl"
+headers = ["fcntl.h"]
+names = ["F_DUPFD", "F_GETFD", "F_SETFD", "F_GETFL", "F_SETFL", "F_GETOWN", "F_SETOWN", "F_GETLK",
+         "F_SETLK", "F_SETLKW", "F_DUPFD_CLOEXEC", "F_NOCACHE", "F_GETPATH", "F_FULLFSYNC",
+         "F_SETNOSIGPIPE", "F_GETNOSIGPIPE", "F_BARRIERFSYNC"]
+
+# translate = false: Darwin values only, no host constant of that name.
+[[enum]]
+name = "ioctl"
+headers = ["sys/ioctl.h"]
+names = ["FIOCLEX", "FIONCLEX", "FIONBIO", "FIONREAD", "TIOCGWINSZ", "TIOCPTYGNAME"]
+translate = false
+
+[[enum]]
+name = "at"
+headers = ["fcntl.h"]
+names = ["AT_FDCWD", "AT_SYMLINK_NOFOLLOW"]
+translate = false
+
+[[enum]]
+name = "open_darwin"
+headers = ["fcntl.h"]
+names = ["O_SHLOCK", "O_EXLOCK", "O_SYMLINK", "O_NOFOLLOW_ANY", "O_ACCMODE"]
+translate = false
+
+[[enum]]
+name = "madvise"
+headers = ["sys/mman.h"]
+match = "^MADV_"
+translate = false
+
+[[flags]]
+name = "xattr"
+headers = ["sys/xattr.h"]
+names = ["XATTR_NOFOLLOW", "XATTR_CREATE", "XATTR_REPLACE"]
+
+[[enum]]
+name = "seek"
+headers = ["unistd.h"]
+names = ["SEEK_SET", "SEEK_CUR", "SEEK_END", "SEEK_HOLE", "SEEK_DATA"]
+
+[[enum]]
+name = "pathconf"
+headers = ["unistd.h"]
+match = "^_PC_"
+
+[[flags]]
+name = "open"
+headers = ["fcntl.h"]
+names = ["O_NONBLOCK", "O_APPEND", "O_ASYNC", "O_SYNC", "O_NOFOLLOW", "O_CREAT", "O_TRUNC", "O_EXCL",
+         "O_NOCTTY", "O_DIRECTORY", "O_DSYNC", "O_CLOEXEC"]
+
+[[flags]]
+name = "poll"
+headers = ["poll.h"]
+names = ["POLLIN", "POLLPRI", "POLLOUT", "POLLRDNORM", "POLLRDBAND", "POLLWRNORM", "POLLWRBAND", "POLLERR",
+         "POLLHUP", "POLLNVAL"]
+
+[[flags]]
+name = "msync"
+headers = ["sys/mman.h"]
+names = ["MS_ASYNC", "MS_INVALIDATE", "MS_SYNC"]
+
+[[flags]]
+name = "mmap"
+headers = ["sys/mman.h"]
+names = ["MAP_SHARED", "MAP_PRIVATE", "MAP_FIXED", "MAP_NORESERVE", "MAP_ANON"]
+
+[[flags]]
+name = "statfs"
+headers = ["sys/mount.h"]
+names = ["MNT_RDONLY", "MNT_NOEXEC", "MNT_NOSUID", "MNT_NODEV", "MNT_LOCAL"]
+translate = false
+
+[[struct]]
+name = "stat"
+type = "struct stat"
+headers = ["sys/stat.h"]
+
+[[struct]]
+name = "statfs"
+type = "struct statfs"
+headers = ["sys/mount.h"]
+
+[[struct]]
+name = "dirent"
+type = "struct dirent"
+headers = ["dirent.h"]
+
+[[struct]]
+name = "flock"
+type = "struct flock"
+headers = ["fcntl.h"]
+
+[[struct]]
+name = "timeval"
+type = "struct timeval"
+headers = ["sys/time.h"]
+
+[[struct]]
+name = "iovec"
+type = "struct iovec"
+headers = ["sys/uio.h"]
+
+[[struct]]
+name = "file"
+type = "struct __sFILE"
+headers = ["stdio.h"]
+
+[[struct]]
+name = "sockaddr"
+type = "struct sockaddr"
+headers = ["sys/socket.h"]
+
+[[struct]]
+name = "sockaddr_un"
+type = "struct sockaddr_un"
+headers = ["sys/un.h"]
+
+[[struct]]
+name = "sockaddr_dl"
+type = "struct sockaddr_dl"
+headers = ["sys/types.h", "net/if_dl.h"]
+
+[[struct]]
+name = "msghdr"
+type = "struct msghdr"
+headers = ["sys/socket.h"]
+
+[[struct]]
+name = "cmsghdr"
+type = "struct cmsghdr"
+headers = ["sys/socket.h"]
+
+[[struct]]
+name = "addrinfo"
+type = "struct addrinfo"
+headers = ["netdb.h"]
+
+[[struct]]
+name = "ifaddrs"
+type = "struct ifaddrs"
+headers = ["ifaddrs.h"]
+
+[[struct]]
+name = "pollfd"
+type = "struct pollfd"
+headers = ["poll.h"]
+
+[[struct]]
+name = "sigaction"
+type = "struct sigaction"
+headers = ["signal.h"]
+
+[[struct]]
+name = "siginfo"
+type = "siginfo_t"
+headers = ["signal.h"]
+
+# NAME=VALUE entries in headers are #defines; <ucontext.h> needs _XOPEN_SOURCE, which adds __mcontext_data.
+[[struct]]
+name = "ucontext"
+type = "ucontext_t"
+headers = ["_XOPEN_SOURCE=700", "ucontext.h"]
+
+# aliases: the host constant a Darwin one maps to when the names differ.
+# keep: values passed through as they are.
+[[enum]]
+name = "clock"
+headers = ["time.h"]
+names = ["CLOCK_REALTIME", "CLOCK_MONOTONIC", "CLOCK_MONOTONIC_RAW", "CLOCK_MONOTONIC_RAW_APPROX",
+         "CLOCK_UPTIME_RAW", "CLOCK_UPTIME_RAW_APPROX", "CLOCK_PROCESS_CPUTIME_ID", "CLOCK_THREAD_CPUTIME_ID"]
+# Darwin's CLOCK_MONOTONIC keeps counting during sleep; CLOCK_UPTIME_RAW does not.
+aliases = { CLOCK_MONOTONIC = "CLOCK_BOOTTIME", CLOCK_MONOTONIC_RAW_APPROX = "CLOCK_MONOTONIC_COARSE", CLOCK_UPTIME_RAW = "CLOCK_MONOTONIC_RAW", CLOCK_UPTIME_RAW_APPROX = "CLOCK_MONOTONIC_COARSE" }
+
+[[flags]]
+name = "access"
+headers = ["unistd.h"]
+names = ["F_OK", "R_OK", "W_OK", "X_OK"]
+
+[[flags]]
+name = "lock"
+headers = ["sys/file.h"]
+names = ["LOCK_SH", "LOCK_EX", "LOCK_NB", "LOCK_UN"]
+
+[[enum]]
+name = "prio"
+headers = ["sys/resource.h"]
+names = ["PRIO_PROCESS", "PRIO_PGRP", "PRIO_USER"]
+
+[[enum]]
+name = "rlimit"
+headers = ["sys/resource.h"]
+names = ["RLIMIT_CPU", "RLIMIT_FSIZE", "RLIMIT_DATA", "RLIMIT_STACK", "RLIMIT_CORE", "RLIMIT_AS",
+         "RLIMIT_RSS", "RLIMIT_MEMLOCK", "RLIMIT_NPROC", "RLIMIT_NOFILE"]
+
+[[enum]]
+name = "stdio"
+headers = ["stdio.h"]
+names = ["_IOFBF", "_IOLBF", "_IONBF", "EOF", "__SEOF", "__SERR"]
+translate = false
+
+[[enum]]
+name = "rlim"
+headers = ["sys/resource.h"]
+names = ["RLIM_INFINITY"]
+translate = false
+
+[[enum]]
+name = "sysconf"
+headers = ["unistd.h"]
+match = "^_SC_"
+
+[[enum]]
+name = "confstr"
+headers = ["unistd.h"]
+match = "^_CS_"
+
+[[enum]]
+name = "eai"
+headers = ["netdb.h"]
+match = "^EAI_"
+exclude = ["EAI_MAX"]
+
+[[enum]]
+name = "af"
+headers = ["sys/socket.h"]
+match = "^AF_"
+exclude = ["AF_MAX"]
+
+[[enum]]
+name = "sock"
+headers = ["sys/socket.h"]
+names = ["SOCK_STREAM", "SOCK_DGRAM", "SOCK_RAW", "SOCK_RDM", "SOCK_SEQPACKET"]
+
+[[enum]]
+name = "shut"
+headers = ["sys/socket.h"]
+names = ["SHUT_RD", "SHUT_WR", "SHUT_RDWR"]
+
+[[enum]]
+name = "net"
+headers = ["sys/socket.h", "netinet/in.h", "net/if_types.h"]
+names = ["SOL_SOCKET", "IPPROTO_IP", "IPPROTO_TCP", "IPPROTO_UDP", "IPPROTO_IPV6", "SO_NOSIGPIPE",
+         "IFT_OTHER", "IFT_ETHER", "IFT_LOOP"]
+translate = false
+
+# Socket options, by level. Darwin's SO_LINGER counts ticks, SO_LINGER_SEC seconds; Linux has only seconds.
+[[enum]]
+name = "so"
+headers = ["sys/socket.h"]
+names = ["SO_DEBUG", "SO_ACCEPTCONN", "SO_REUSEADDR", "SO_KEEPALIVE", "SO_DONTROUTE", "SO_BROADCAST",
+         "SO_LINGER", "SO_LINGER_SEC", "SO_OOBINLINE", "SO_REUSEPORT", "SO_SNDBUF", "SO_RCVBUF", "SO_SNDLOWAT",
+         "SO_RCVLOWAT", "SO_SNDTIMEO", "SO_RCVTIMEO", "SO_ERROR", "SO_TYPE", "SO_TIMESTAMP"]
+aliases = { SO_LINGER_SEC = "SO_LINGER" }
+
+[[enum]]
+name = "tcp"
+headers = ["netinet/tcp.h"]
+names = ["TCP_NODELAY", "TCP_MAXSEG", "TCP_KEEPALIVE", "TCP_KEEPINTVL", "TCP_KEEPCNT", "TCP_FASTOPEN",
+         "TCP_NOTSENT_LOWAT"]
+aliases = { TCP_KEEPALIVE = "TCP_KEEPIDLE" }
+
+[[enum]]
+name = "ip"
+headers = ["netinet/in.h"]
+names = ["IP_TOS", "IP_TTL", "IP_HDRINCL", "IP_RECVTOS", "IP_PKTINFO", "IP_RECVPKTINFO", "IP_MULTICAST_IF",
+         "IP_MULTICAST_TTL", "IP_MULTICAST_LOOP", "IP_ADD_MEMBERSHIP", "IP_DROP_MEMBERSHIP", "IP_BOUND_IF"]
+aliases = { IP_RECVPKTINFO = "IP_PKTINFO" }
+
+[[enum]]
+name = "ipv6"
+headers = ["netinet/in.h"]
+names = ["IPV6_V6ONLY", "IPV6_UNICAST_HOPS", "IPV6_MULTICAST_IF", "IPV6_MULTICAST_HOPS", "IPV6_MULTICAST_LOOP",
+         "IPV6_JOIN_GROUP", "IPV6_LEAVE_GROUP", "IPV6_TCLASS", "IPV6_RECVTCLASS"]
+
+[[enum]]
+name = "scm"
+headers = ["sys/socket.h"]
+names = ["SCM_RIGHTS"]
+
+[[flags]]
+name = "ai"
+headers = ["netdb.h"]
+names = ["AI_PASSIVE", "AI_CANONNAME", "AI_NUMERICHOST", "AI_NUMERICSERV", "AI_ADDRCONFIG", "AI_V4MAPPED",
+         "AI_ALL", "AI_V4MAPPED_CFG"]
+aliases = { AI_V4MAPPED_CFG = "AI_V4MAPPED" }
+
+[[flags]]
+name = "ni"
+headers = ["netdb.h"]
+names = ["NI_NOFQDN", "NI_NUMERICHOST", "NI_NAMEREQD", "NI_NUMERICSERV", "NI_DGRAM", "NI_NUMERICSCOPE"]
+
+[[flags]]
+name = "iff"
+headers = ["net/if.h"]
+names = ["IFF_UP", "IFF_BROADCAST", "IFF_DEBUG", "IFF_LOOPBACK", "IFF_POINTOPOINT", "IFF_NOTRAILERS",
+         "IFF_RUNNING", "IFF_NOARP", "IFF_PROMISC", "IFF_ALLMULTI", "IFF_MULTICAST"]
+
+[[flags]]
+name = "msg"
+headers = ["sys/socket.h"]
+names = ["MSG_OOB", "MSG_PEEK", "MSG_DONTROUTE", "MSG_EOR", "MSG_TRUNC", "MSG_CTRUNC", "MSG_WAITALL",
+         "MSG_DONTWAIT", "MSG_NOSIGNAL"]
+
+# Signal 0 only checks that the process exists.
+[[enum]]
+name = "signal"
+headers = ["signal.h"]
+match = "^SIG[A-Z0-9]+$"
+exclude = ["SIGSTKSZ"]
+keep = [0]
+
+[[enum]]
+name = "signal_limits"
+headers = ["signal.h", "setjmp.h"]
+names = ["NSIG", "_JBLEN"]
+translate = false
+
+[[enum]]
+name = "sighow"
+headers = ["signal.h"]
+names = ["SIG_BLOCK", "SIG_UNBLOCK", "SIG_SETMASK"]
+
+[[flags]]
+name = "sa"
+headers = ["signal.h"]
+names = ["SA_ONSTACK", "SA_RESTART", "SA_RESETHAND", "SA_NOCLDSTOP", "SA_NODEFER", "SA_NOCLDWAIT", "SA_SIGINFO"]
+
+[[flags]]
+name = "ss"
+headers = ["signal.h"]
+names = ["SS_ONSTACK", "SS_DISABLE"]
+
+# siginfo si_code values: SI_* for any signal, the rest per signal.
+[[enum]]
+name = "si"
+headers = ["signal.h"]
+names = ["SI_USER", "SI_QUEUE", "SI_TIMER", "SI_ASYNCIO", "SI_MESGQ"]
+
+[[enum]]
+name = "ill"
+headers = ["signal.h"]
+match = "^ILL_"
+
+[[enum]]
+name = "fpe"
+headers = ["signal.h"]
+match = "^FPE_"
+
+[[enum]]
+name = "segv"
+headers = ["signal.h"]
+match = "^SEGV_"
+
+[[enum]]
+name = "bus"
+headers = ["signal.h"]
+match = "^BUS_"
+
+[[enum]]
+name = "trap"
+headers = ["signal.h"]
+match = "^TRAP_"
+
+[[enum]]
+name = "cld"
+headers = ["signal.h"]
+match = "^CLD_"
+
+[[enum]]
+name = "poll_code"
+headers = ["signal.h"]
+match = "^POLL_"
+
+# sysctl MIB numbers; the names in sysctlbyname have none.
+[[enum]]
+name = "ctl"
+headers = ["sys/sysctl.h"]
+names = ["CTL_KERN", "CTL_VM", "CTL_NET", "CTL_HW", "CTL_MACHDEP", "CTL_MAXNAME"]
+translate = false
+
+[[enum]]
+name = "kern"
+headers = ["sys/sysctl.h"]
+names = ["KERN_OSTYPE", "KERN_OSRELEASE", "KERN_VERSION", "KERN_ARGMAX", "KERN_HOSTNAME", "KERN_PROC",
+         "KERN_BOOTTIME", "KERN_PROCARGS2", "KERN_OSVERSION", "KERN_PROC_ALL", "KERN_PROC_PID"]
+translate = false
+
+[[enum]]
+name = "hw"
+headers = ["sys/sysctl.h"]
+names = ["HW_MACHINE", "HW_MODEL", "HW_NCPU", "HW_BYTEORDER", "HW_PHYSMEM", "HW_USERMEM", "HW_PAGESIZE",
+         "HW_CPU_FREQ", "HW_MEMSIZE", "HW_AVAILCPU"]
+translate = false
+
+[[enum]]
+name = "proc"
+headers = ["sys/proc.h", "libproc.h"]
+names = ["SIDL", "SRUN", "SSLEEP", "SSTOP", "SZOMB", "PROC_PIDLISTFDS", "PROX_FDTYPE_VNODE", "PROX_FDTYPE_SOCKET", "PROX_FDTYPE_KQUEUE",
+         "PROX_FDTYPE_PIPE", "MAXCOMLEN", "P_LP64"]
+translate = false
+
+[[enum]]
+name = "cpu"
+headers = ["mach/machine.h"]
+names = ["CPU_TYPE_X86_64", "CPU_SUBTYPE_X86_64_ALL", "CPU_SUBTYPE_X86_64_H", "CPUFAMILY_INTEL_PENRYN",
+         "CPUFAMILY_INTEL_SANDYBRIDGE", "CPUFAMILY_INTEL_IVYBRIDGE", "CPUFAMILY_INTEL_HASWELL",
+         "CPUFAMILY_INTEL_BROADWELL", "CPUFAMILY_INTEL_SKYLAKE", "CPUFAMILY_INTEL_KABYLAKE",
+         "CPUFAMILY_INTEL_ICELAKE", "CPUFAMILY_INTEL_COMETLAKE"]
+translate = false
+
+# Routing-table dumps through sysctl(CTL_NET, PF_ROUTE, ...).
+[[enum]]
+name = "route"
+headers = ["sys/types.h", "sys/socket.h", "net/route.h"]
+names = ["PF_ROUTE", "NET_RT_DUMP", "NET_RT_FLAGS", "RTM_VERSION", "RTM_GET", "RTA_DST", "RTA_GATEWAY",
+         "RTA_NETMASK", "RTF_UP", "RTF_GATEWAY", "RTF_HOST", "RTF_STATIC"]
+translate = false
+
+[[struct]]
+name = "rt_msghdr"
+type = "struct rt_msghdr"
+headers = ["sys/types.h", "sys/socket.h", "net/route.h"]
+
+[[struct]]
+name = "sockaddr_in"
+type = "struct sockaddr_in"
+headers = ["sys/types.h", "sys/socket.h", "netinet/in.h"]
+
+[[struct]]
+name = "sockaddr_in6"
+type = "struct sockaddr_in6"
+headers = ["sys/types.h", "sys/socket.h", "netinet/in.h"]
+
+[[struct]]
+name = "sockaddr_dl"
+type = "struct sockaddr_dl"
+headers = ["sys/types.h", "sys/socket.h", "net/if_dl.h"]
+
+[[struct]]
+name = "kinfo_proc"
+type = "struct kinfo_proc"
+headers = ["sys/sysctl.h"]
+
+[[struct]]
+name = "proc_fdinfo"
+type = "struct proc_fdinfo"
+headers = ["libproc.h"]
+
+[[struct]]
+name = "utsname"
+type = "struct utsname"
+headers = ["sys/utsname.h"]
+
+[[struct]]
+name = "passwd"
+type = "struct passwd"
+headers = ["pwd.h"]
+
+[[struct]]
+name = "rusage"
+type = "struct rusage"
+headers = ["sys/resource.h"]
+
+# Mach: kern_return_t values, info flavors and their counts in natural_t words.
+[[enum]]
+name = "kern"
+headers = ["mach/kern_return.h", "mach/message.h", "mach/task_info.h", "mach/thread_info.h", "mach/host_info.h",
+           "mach/processor_info.h", "mach/clock_types.h", "mach/sync_policy.h", "mach/vm_statistics.h"]
+names = ["KERN_SUCCESS", "KERN_INVALID_ADDRESS", "KERN_PROTECTION_FAILURE", "KERN_NO_SPACE", "KERN_INVALID_ARGUMENT",
+         "KERN_FAILURE", "KERN_RESOURCE_SHORTAGE", "KERN_NOT_RECEIVER", "KERN_NO_ACCESS", "KERN_ABORTED",
+         "KERN_INVALID_NAME", "KERN_INVALID_TASK", "KERN_INVALID_RIGHT", "KERN_INVALID_VALUE", "KERN_TERMINATED",
+         "KERN_NOT_SUPPORTED", "KERN_OPERATION_TIMED_OUT", "KERN_NOT_WAITING", "MACH_SEND_INVALID_DEST",
+         "MACH_PORT_NULL"]
+translate = false
+
+[[enum]]
+name = "mach_info"
+headers = ["mach/kern_return.h", "mach/message.h", "mach/task_info.h", "mach/thread_info.h", "mach/host_info.h",
+           "mach/processor_info.h", "mach/clock_types.h", "mach/sync_policy.h", "mach/vm_statistics.h"]
+names = ["TASK_BASIC_INFO_64", "TASK_BASIC_INFO_64_COUNT", "MACH_TASK_BASIC_INFO", "MACH_TASK_BASIC_INFO_COUNT",
+         "TASK_THREAD_TIMES_INFO", "TASK_THREAD_TIMES_INFO_COUNT", "TASK_VM_INFO", "TASK_VM_INFO_COUNT",
+         "TASK_DYLD_INFO", "TASK_DYLD_INFO_COUNT", "TASK_DYLD_ALL_IMAGE_INFO_64",
+         "TASK_VM_INFO_REV0_COUNT", "TASK_VM_INFO_REV1_COUNT", "TASK_VM_INFO_REV2_COUNT", "TASK_VM_INFO_REV3_COUNT",
+         "TASK_VM_INFO_REV4_COUNT", "TASK_VM_INFO_REV5_COUNT", "TASK_VM_INFO_REV6_COUNT", "HOST_VM_INFO_REV1_COUNT",
+         "HOST_VM_INFO_REV2_COUNT", "HOST_VM_INFO64_REV1_COUNT", "HOST_VM_INFO64_REV2_COUNT", "THREAD_BASIC_INFO", "THREAD_BASIC_INFO_COUNT", "THREAD_IDENTIFIER_INFO",
+         "THREAD_IDENTIFIER_INFO_COUNT", "HOST_BASIC_INFO", "HOST_BASIC_INFO_COUNT", "HOST_VM_INFO",
+         "HOST_VM_INFO_COUNT", "HOST_VM_INFO_REV0_COUNT", "HOST_CPU_LOAD_INFO", "HOST_CPU_LOAD_INFO_COUNT",
+         "HOST_VM_INFO64", "HOST_VM_INFO64_COUNT", "HOST_VM_INFO64_REV0_COUNT", "PROCESSOR_CPU_LOAD_INFO",
+         "PROCESSOR_CPU_LOAD_INFO_COUNT", "CPU_STATE_USER", "CPU_STATE_SYSTEM", "CPU_STATE_IDLE", "CPU_STATE_NICE",
+         "CPU_STATE_MAX", "POLICY_TIMESHARE", "TH_STATE_RUNNING", "TH_STATE_STOPPED", "TH_STATE_WAITING",
+         "TH_STATE_UNINTERRUPTIBLE", "TH_STATE_HALTED", "TH_USAGE_SCALE", "SYNC_POLICY_FIFO",
+         "SYNC_POLICY_FIXED_PRIORITY", "SYNC_POLICY_LIFO", "SYSTEM_CLOCK", "CALENDAR_CLOCK", "REALTIME_CLOCK",
+         "VM_FLAGS_FIXED", "VM_FLAGS_ANYWHERE"]
+translate = false
+
+[[struct]]
+name = "time_value"
+type = "struct time_value"
+headers = ["mach/kern_return.h", "mach/message.h", "mach/task_info.h", "mach/thread_info.h", "mach/host_info.h",
+           "mach/processor_info.h", "mach/clock_types.h", "mach/sync_policy.h", "mach/vm_statistics.h"]
+
+[[struct]]
+name = "mach_timespec"
+type = "struct mach_timespec"
+headers = ["mach/kern_return.h", "mach/message.h", "mach/task_info.h", "mach/thread_info.h", "mach/host_info.h",
+           "mach/processor_info.h", "mach/clock_types.h", "mach/sync_policy.h", "mach/vm_statistics.h"]
+
+[[struct]]
+name = "task_basic_info_64"
+type = "struct task_basic_info_64"
+headers = ["mach/kern_return.h", "mach/message.h", "mach/task_info.h", "mach/thread_info.h", "mach/host_info.h",
+           "mach/processor_info.h", "mach/clock_types.h", "mach/sync_policy.h", "mach/vm_statistics.h"]
+
+[[struct]]
+name = "mach_task_basic_info"
+type = "struct mach_task_basic_info"
+headers = ["mach/kern_return.h", "mach/message.h", "mach/task_info.h", "mach/thread_info.h", "mach/host_info.h",
+           "mach/processor_info.h", "mach/clock_types.h", "mach/sync_policy.h", "mach/vm_statistics.h"]
+
+[[struct]]
+name = "task_dyld_info"
+type = "struct task_dyld_info"
+headers = ["mach/kern_return.h", "mach/message.h", "mach/task_info.h", "mach/thread_info.h", "mach/host_info.h",
+           "mach/processor_info.h", "mach/clock_types.h", "mach/sync_policy.h", "mach/vm_statistics.h"]
+
+[[struct]]
+name = "task_thread_times_info"
+type = "struct task_thread_times_info"
+headers = ["mach/kern_return.h", "mach/message.h", "mach/task_info.h", "mach/thread_info.h", "mach/host_info.h",
+           "mach/processor_info.h", "mach/clock_types.h", "mach/sync_policy.h", "mach/vm_statistics.h"]
+
+[[struct]]
+name = "task_vm_info"
+type = "struct task_vm_info"
+headers = ["mach/kern_return.h", "mach/message.h", "mach/task_info.h", "mach/thread_info.h", "mach/host_info.h",
+           "mach/processor_info.h", "mach/clock_types.h", "mach/sync_policy.h", "mach/vm_statistics.h"]
+
+[[struct]]
+name = "thread_basic_info"
+type = "struct thread_basic_info"
+headers = ["mach/kern_return.h", "mach/message.h", "mach/task_info.h", "mach/thread_info.h", "mach/host_info.h",
+           "mach/processor_info.h", "mach/clock_types.h", "mach/sync_policy.h", "mach/vm_statistics.h"]
+
+[[struct]]
+name = "thread_identifier_info"
+type = "struct thread_identifier_info"
+headers = ["mach/kern_return.h", "mach/message.h", "mach/task_info.h", "mach/thread_info.h", "mach/host_info.h",
+           "mach/processor_info.h", "mach/clock_types.h", "mach/sync_policy.h", "mach/vm_statistics.h"]
+
+[[struct]]
+name = "host_basic_info"
+type = "struct host_basic_info"
+headers = ["mach/kern_return.h", "mach/message.h", "mach/task_info.h", "mach/thread_info.h", "mach/host_info.h",
+           "mach/processor_info.h", "mach/clock_types.h", "mach/sync_policy.h", "mach/vm_statistics.h"]
+
+[[struct]]
+name = "vm_statistics"
+type = "struct vm_statistics"
+headers = ["mach/kern_return.h", "mach/message.h", "mach/task_info.h", "mach/thread_info.h", "mach/host_info.h",
+           "mach/processor_info.h", "mach/clock_types.h", "mach/sync_policy.h", "mach/vm_statistics.h"]
+
+[[struct]]
+name = "vm_statistics64"
+type = "struct vm_statistics64"
+headers = ["mach/kern_return.h", "mach/message.h", "mach/task_info.h", "mach/thread_info.h", "mach/host_info.h",
+           "mach/processor_info.h", "mach/clock_types.h", "mach/sync_policy.h", "mach/vm_statistics.h"]
+
+[[struct]]
+name = "host_cpu_load_info"
+type = "struct host_cpu_load_info"
+headers = ["mach/kern_return.h", "mach/message.h", "mach/task_info.h", "mach/thread_info.h", "mach/host_info.h",
+           "mach/processor_info.h", "mach/clock_types.h", "mach/sync_policy.h", "mach/vm_statistics.h"]
+
+[[struct]]
+name = "processor_cpu_load_info"
+type = "struct processor_cpu_load_info"
+headers = ["mach/kern_return.h", "mach/message.h", "mach/task_info.h", "mach/thread_info.h", "mach/host_info.h",
+           "mach/processor_info.h", "mach/clock_types.h", "mach/sync_policy.h", "mach/vm_statistics.h"]
+
+[[enum]]
+name = "locale"
+headers = ["locale.h"]
+names = ["LC_ALL", "LC_COLLATE", "LC_CTYPE", "LC_MONETARY", "LC_NUMERIC", "LC_TIME", "LC_MESSAGES"]
+
+[[flags]]
+name = "locale_mask"
+headers = ["xlocale.h"]
+names = ["LC_COLLATE_MASK", "LC_CTYPE_MASK", "LC_MESSAGES_MASK", "LC_MONETARY_MASK", "LC_NUMERIC_MASK",
+         "LC_TIME_MASK"]
+
+# __maskrune_l's class bits; no host counterpart.
+[[flags]]
+name = "ctype_class"
+headers = ["ctype.h"]
+translate = false
+names = ["_CTYPE_A", "_CTYPE_C", "_CTYPE_D", "_CTYPE_G", "_CTYPE_L", "_CTYPE_P", "_CTYPE_S", "_CTYPE_U",
+         "_CTYPE_X", "_CTYPE_B", "_CTYPE_R", "_CTYPE_SWM", "_CTYPE_SWS", "_CTYPE_SW0", "_CTYPE_SW1",
+         "_CTYPE_SW2", "_CTYPE_SW3"]
+
+[[enum]]
+name = "langinfo"
+headers = ["langinfo.h"]
+match = "^(CODESET|D_T_FMT|D_FMT|T_FMT|T_FMT_AMPM|AM_STR|PM_STR|(AB)?DAY_\\d|(AB)?MON_\\d+|ERA\\w*|ALT_DIGITS|RADIXCHAR|THOUSEP|YESEXPR|NOEXPR|YESSTR|NOSTR|CRNCYSTR)$"
+
+[[struct]]
+name = "lconv"
+type = "struct lconv"
+headers = ["locale.h"]
+
+[[struct]]
+name = "dyld_unwind_sections"
+type = "struct dyld_unwind_sections"
+headers = ["mach-o/dyld_priv.h"]
+
+[[flags]]
+name = "wait"
+headers = ["sys/wait.h"]
+names = ["WNOHANG", "WUNTRACED", "WCONTINUED", "WNOWAIT", "WEXITED", "WSTOPPED"]
+
+# Malloc zones (malloc_zone.cc). Members past a zone's version are absent.
+[[struct]]
+name = "malloc_zone"
+type = "malloc_zone_t"
+headers = ["malloc/malloc.h"]
+
+[[struct]]
+name = "malloc_introspection"
+type = "malloc_introspection_t"
+headers = ["malloc/malloc.h"]
+
+# Process spawn, kqueue, named semaphores, termios, sendfile and connectx (spawn.cc, event.cc).
+[[enum]]
+name = "spawn"
+headers = ["spawn.h"]
+names = ["POSIX_SPAWN_RESETIDS", "POSIX_SPAWN_SETPGROUP", "POSIX_SPAWN_SETSIGDEF", "POSIX_SPAWN_SETSIGMASK",
+         "POSIX_SPAWN_SETEXEC", "POSIX_SPAWN_START_SUSPENDED", "POSIX_SPAWN_SETSID", "POSIX_SPAWN_CLOEXEC_DEFAULT"]
+translate = false
+
+[[enum]]
+name = "kevent"
+headers = ["sys/event.h"]
+names = ["EVFILT_READ", "EVFILT_WRITE", "EVFILT_AIO", "EVFILT_VNODE", "EVFILT_PROC", "EVFILT_SIGNAL", "EVFILT_TIMER",
+         "EVFILT_MACHPORT", "EVFILT_FS", "EVFILT_USER", "EVFILT_VM", "EVFILT_EXCEPT",
+         "EV_ADD", "EV_DELETE", "EV_ENABLE", "EV_DISABLE", "EV_ONESHOT", "EV_CLEAR", "EV_RECEIPT", "EV_DISPATCH",
+         "EV_UDATA_SPECIFIC", "EV_VANISHED", "EV_EOF", "EV_ERROR", "EV_OOBAND",
+         "NOTE_TRIGGER", "NOTE_FFNOP", "NOTE_FFAND", "NOTE_FFOR", "NOTE_FFCOPY", "NOTE_FFCTRLMASK", "NOTE_FFLAGSMASK",
+         "NOTE_DELETE", "NOTE_WRITE", "NOTE_EXTEND", "NOTE_ATTRIB", "NOTE_LINK", "NOTE_RENAME", "NOTE_REVOKE",
+         "NOTE_EXIT", "NOTE_FORK", "NOTE_EXEC", "NOTE_SIGNAL", "NOTE_EXITSTATUS",
+         "NOTE_SECONDS", "NOTE_USECONDS", "NOTE_NSECONDS", "NOTE_ABSOLUTE", "NOTE_MACHTIME"]
+translate = false
+
+[[struct]]
+name = "kevent"
+type = "struct kevent"
+headers = ["sys/event.h"]
+
+# Darwin's termios has 8-byte flag words, its own c_cc indexes and numeric speeds.
+[[flags]]
+name = "termios_iflag"
+headers = ["termios.h"]
+names = ["IGNBRK", "BRKINT", "IGNPAR", "PARMRK", "INPCK", "ISTRIP", "INLCR", "IGNCR", "ICRNL", "IXON", "IXOFF",
+         "IXANY", "IMAXBEL", "IUTF8"]
+
+[[flags]]
+name = "termios_oflag"
+headers = ["termios.h"]
+names = ["OPOST", "ONLCR", "OXTABS", "OCRNL", "ONOCR", "ONLRET", "OFILL", "OFDEL"]
+aliases = { OXTABS = "XTABS" }
+
+# CSIZE is a field, not bits: termios_csize maps it.
+[[flags]]
+name = "termios_cflag"
+headers = ["termios.h"]
+names = ["CSTOPB", "CREAD", "PARENB", "PARODD", "HUPCL", "CLOCAL", "CRTSCTS"]
+
+# NOFLSH (bit 31) is mapped by hand: the mappers work in int.
+[[flags]]
+name = "termios_lflag"
+headers = ["termios.h"]
+names = ["ECHOKE", "ECHOE", "ECHOK", "ECHO", "ECHONL", "ECHOPRT", "ECHOCTL", "ISIG", "ICANON", "IEXTEN",
+         "EXTPROC", "TOSTOP", "FLUSHO", "PENDIN"]
+
+[[enum]]
+name = "termios_csize"
+headers = ["termios.h"]
+names = ["CS5", "CS6", "CS7", "CS8"]
+
+[[enum]]
+name = "termios_cc"
+headers = ["termios.h"]
+names = ["VEOF", "VEOL", "VEOL2", "VERASE", "VWERASE", "VKILL", "VREPRINT", "VINTR", "VQUIT", "VSUSP", "VDSUSP",
+         "VSTART", "VSTOP", "VLNEXT", "VDISCARD", "VMIN", "VTIME", "VSTATUS"]
+
+[[enum]]
+name = "termios_action"
+headers = ["termios.h"]
+names = ["TCSANOW", "TCSADRAIN", "TCSAFLUSH"]
+
+[[enum]]
+name = "termios_darwin"
+headers = ["termios.h"]
+names = ["NCCS", "CSIZE", "NOFLSH", "TCSASOFT", "_POSIX_VDISABLE"]
+translate = false
+
+[[struct]]
+name = "termios"
+type = "struct termios"
+headers = ["termios.h"]
+
+[[enum]]
+name = "connectx"
+headers = ["sys/socket.h"]
+names = ["CONNECT_RESUME_ON_READ_WRITE", "CONNECT_DATA_IDEMPOTENT", "CONNECT_DATA_AUTHENTICATED", "SAE_ASSOCID_ANY",
+         "SAE_ASSOCID_ALL", "SAE_CONNID_ANY"]
+translate = false
+
+[[struct]]
+name = "sa_endpoints"
+type = "sa_endpoints_t"
+headers = ["sys/socket.h"]
+
+[[struct]]
+name = "sf_hdtr"
+type = "struct sf_hdtr"
+headers = ["sys/socket.h"]
+
+# Mach IPC (ipc.cc): messages, rights, notifications, exception ports, thread state.
+[[enum]]
+name = "mach_ipc"
+headers = ["mach/message.h", "mach/port.h", "mach/notify.h", "mach/exception_types.h", "mach/thread_status.h",
+           "mach/ndr.h", "mach/mig_errors.h"]
+names = ["MACH_MSGH_BITS_COMPLEX", "MACH_MSG_TYPE_MOVE_RECEIVE", "MACH_MSG_TYPE_MOVE_SEND",
+         "MACH_MSG_TYPE_MOVE_SEND_ONCE", "MACH_MSG_TYPE_COPY_SEND", "MACH_MSG_TYPE_MAKE_SEND",
+         "MACH_MSG_TYPE_MAKE_SEND_ONCE", "MACH_MSG_TYPE_COPY_RECEIVE", "MACH_MSG_TYPE_DISPOSE_RECEIVE",
+         "MACH_MSG_TYPE_DISPOSE_SEND", "MACH_MSG_TYPE_DISPOSE_SEND_ONCE",
+         "MACH_MSG_PORT_DESCRIPTOR", "MACH_MSG_OOL_DESCRIPTOR", "MACH_MSG_OOL_PORTS_DESCRIPTOR",
+         "MACH_MSG_OOL_VOLATILE_DESCRIPTOR", "MACH_MSG_GUARDED_PORT_DESCRIPTOR",
+         "MACH_SEND_MSG", "MACH_RCV_MSG", "MACH_RCV_LARGE", "MACH_SEND_TIMEOUT", "MACH_RCV_TIMEOUT",
+         "MACH_MSG_SUCCESS", "MACH_SEND_INVALID_DATA", "MACH_SEND_TIMED_OUT", "MACH_SEND_INVALID_RIGHT",
+         "MACH_SEND_INVALID_HEADER", "MACH_SEND_MSG_TOO_SMALL", "MACH_SEND_INVALID_TYPE", "MACH_SEND_INVALID_REPLY",
+         "MACH_SEND_TOO_LARGE", "MACH_RCV_INVALID_NAME", "MACH_RCV_TIMED_OUT", "MACH_RCV_TOO_LARGE",
+         "MACH_RCV_PORT_DIED", "MACH_RCV_PORT_CHANGED", "MACH_RCV_IN_SET", "MACH_RCV_INVALID_TRAILER",
+         "MACH_MSG_TRAILER_FORMAT_0", "MACH_RCV_TRAILER_NULL", "MACH_RCV_TRAILER_SEQNO", "MACH_RCV_TRAILER_SENDER",
+         "MACH_RCV_TRAILER_AUDIT", "MACH_RCV_TRAILER_CTX", "MACH_RCV_TRAILER_AV", "MACH_RCV_TRAILER_LABELS",
+         "MACH_MSG_TRAILER_MINIMUM_SIZE", "MAX_TRAILER_SIZE",
+         "MACH_PORT_RIGHT_SEND", "MACH_PORT_RIGHT_RECEIVE", "MACH_PORT_RIGHT_SEND_ONCE", "MACH_PORT_RIGHT_PORT_SET",
+         "MACH_PORT_RIGHT_DEAD_NAME", "MACH_PORT_TYPE_SEND", "MACH_PORT_TYPE_RECEIVE",
+         "MACH_NOTIFY_PORT_DELETED", "MACH_NOTIFY_PORT_DESTROYED", "MACH_NOTIFY_NO_SENDERS", "MACH_NOTIFY_SEND_ONCE",
+         "MACH_NOTIFY_DEAD_NAME", "MIG_NO_REPLY", "MIG_BAD_ID", "KERN_ALREADY_IN_SET", "KERN_NOT_IN_SET",
+         "EXC_TYPES_COUNT", "EXC_MASK_BAD_ACCESS", "EXC_MASK_CRASH", "EXC_MASK_RESOURCE", "EXC_MASK_GUARD",
+         "EXC_MASK_CORPSE_NOTIFY", "EXC_MASK_ALL", "EXCEPTION_DEFAULT", "EXCEPTION_STATE", "EXCEPTION_STATE_IDENTITY",
+         "MACH_EXCEPTION_CODES", "EXC_BAD_ACCESS", "EXC_BAD_INSTRUCTION", "EXC_ARITHMETIC", "EXC_BREAKPOINT",
+         "EXC_CRASH", "EXC_MASK_BAD_INSTRUCTION", "EXC_MASK_ARITHMETIC", "EXC_MASK_BREAKPOINT", "KERN_MEMORY_ERROR",
+         "EXC_I386_INVOP", "EXC_I386_DIV", "EXC_I386_INTO", "EXC_I386_SSEEXTERR", "EXC_I386_GPFLT",
+         "EXC_I386_ALIGNFLT", "EXC_I386_SGL", "EXC_I386_BPT",
+         "THREAD_STATE_NONE", "x86_THREAD_STATE64", "x86_FLOAT_STATE64", "x86_EXCEPTION_STATE64",
+         "x86_DEBUG_STATE64", "x86_THREAD_STATE", "x86_FLOAT_STATE", "x86_EXCEPTION_STATE", "x86_DEBUG_STATE",
+         "x86_THREAD_STATE64_COUNT", "x86_FLOAT_STATE64_COUNT", "x86_EXCEPTION_STATE64_COUNT",
+         "x86_DEBUG_STATE64_COUNT", "x86_THREAD_STATE_COUNT", "x86_FLOAT_STATE_COUNT", "x86_EXCEPTION_STATE_COUNT",
+         "x86_DEBUG_STATE_COUNT"]
+translate = false
+
+# Message headers, descriptors and trailers are anonymous-struct typedefs, which
+# the layout probe can't name; ipc.cc spells them out with static_asserts.
+[[struct]]
+name = "x86_debug_state64"
+type = "struct __darwin_x86_debug_state64"
+headers = ["mach/message.h", "mach/port.h", "mach/notify.h", "mach/exception_types.h", "mach/thread_status.h",
+           "mach/ndr.h", "mach/mig_errors.h"]
+[derive]
+headers = ["arpa/inet.h", "assert.h", "ctype.h", "dirent.h", "dlfcn.h", "errno.h", "fcntl.h", "glob.h", "grp.h",
+           "ifaddrs.h", "inttypes.h", "langinfo.h", "nl_types.h", "libgen.h", "libproc.h", "limits.h", "locale.h",
+           "mach-o/dyld.h", "mach/mach_time.h", "malloc/malloc.h", "net/if.h", "netdb.h", "netinet/in.h", "poll.h",
+           "pthread.h", "pwd.h", "sched.h", "semaphore.h", "setjmp.h", "signal.h", "spawn.h", "stdio.h",
+           "stdlib.h", "string.h", "strings.h", "sys/event.h", "sys/file.h", "sys/ioctl.h", "sys/mman.h",
+           "sys/mount.h", "sys/resource.h", "sys/select.h", "sys/socket.h", "sys/stat.h", "sys/statvfs.h",
+           "sys/sysctl.h", "sys/time.h", "sys/times.h", "sys/types.h", "sys/uio.h", "sys/un.h", "sys/utsname.h",
+           "sys/wait.h", "sys/xattr.h", "termios.h", "time.h", "unistd.h", "wchar.h", "wctype.h"]
+# Headers with no host counterpart; any other header must compile on both sides.
+darwin_only = ["libproc.h", "mach-o/dyld.h", "mach/mach_time.h", "malloc/malloc.h", "sys/event.h", "sys/sysctl.h"]
+# Same ABI, different meaning.
+deny = { dlopen = "loads Mach-O images, not host libraries", dlsym = "looks up Mach-O images", dlclose = "unloads Mach-O images", dlerror = "reports Mach-O loading errors" }
+no_errno = "^(mem(cmp|cpy|move|set|chr)|str(len|nlen|cmp|ncmp|casecmp|ncasecmp|cpy|ncpy|cat|ncat|lcpy|lcat|chr|rchr|str|pbrk|spn|cspn|tok|tok_r)|wcs(?!to)\\w*|wmem\\w*|bzero|abs|labs|llabs|qsort|bsearch|arc4random\\w*|getenv|free)$"
+# Unmapped integer parameters with these names are refused, not forwarded.
+constant_names = "^(type|which|resource|level|optname|af|sig|signo|signum|flags|category|name|options|how|domain|protocol|clock_id|operation|ecode|cmd|request|op|whence|advice|prot|family)$"
+
+# "function.parameter" = constant group; "" means equal by definition (IANA
+# protocol numbers). Groups equal on both sides need no mapper.
+[derive.params]
+"access.type" = "access"
+"clock_gettime.clock_id" = "clock"
+"confstr.name" = "confstr"
+"flock.operation" = "lock"
+"gai_strerror.ecode" = "eai"
+"getpriority.which" = "prio"
+"setpriority.which" = "prio"
+"getrlimit.resource" = "rlimit"
+"setrlimit.resource" = "rlimit"
+"inet_ntop.af" = "af"
+"inet_pton.af" = "af"
+"kill.sig" = "signal"
+"raise.sig" = "signal"
+"strsignal.sig" = "signal"
+"recv.flags" = "msg"
+"send.flags" = "msg"
+"setlocale.category" = "locale"
+"shutdown.how" = "shut"
+"socket.domain" = "af"
+"socket.type" = "sock"
+"socket.protocol" = ""
+"socketpair.domain" = "af"
+"socketpair.type" = "sock"
+"socketpair.protocol" = ""
+"sysconf.name" = "sysconf"
+"waitpid.options" = "wait"

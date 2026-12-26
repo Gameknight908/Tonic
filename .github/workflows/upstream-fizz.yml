@@ -1,0 +1,79 @@
+# Once a day, bring in upstream VKIntox's new commits (the depth shader add-on).
+# They are applied over our changes on a branch, built on Windows (fizz.yml),
+# and only then moved onto main and published. A clash or a failed build changes
+# nothing and opens an issue.
+#
+# While the repository is private the daily run does nothing, since its Windows
+# build spends paid minutes. Running it by hand always works.
+name: upstream-fizz
+
+on:
+  schedule:
+    - cron: "47 9 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Shared with upstream-cordial.yml, so the two never push to main at once.
+concurrency:
+  group: upstream
+
+jobs:
+  # Only git and the shader compiler run here: nothing of upstream's is executed
+  # with a token that can write.
+  merge:
+    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    outputs:
+      moved: ${{ steps.merge.outputs.moved }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Get the shader compiler
+        run: sudo apt-get update -qq && sudo apt-get install -qq -y glslang-tools
+      - name: Merge upstream
+        id: merge
+        run: |
+          scripts/merge-upstream.sh VKIntox
+          if git diff --cached --quiet; then
+            echo "moved=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          new=$(git ls-files -s upstream/VKIntox | cut -c8-19)
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qm "Upstream VKIntox up to $new"
+          git push -qf origin HEAD:vkintox-merge
+          echo "moved=true" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: merge
+    if: needs.merge.outputs.moved == 'true'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/fizz.yml
+    with:
+      ref: vkintox-merge
+
+  report:
+    needs: [merge, build]
+    if: failure()
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Open an issue, once
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Updating from upstream VKIntox failed"
+          if [ -z "$(gh issue list --state open --search "in:title $title" --json number --jq '.[].number')" ]; then
+            gh issue create --title "$title" --body "Tonic keeps its current shader add-on. The run: $RUN"
+          fi

@@ -1,0 +1,31 @@
+# Local git hooks. Install once with: lefthook install
+
+pre-commit:
+  parallel: true
+  commands:
+    shell-syntax:
+      glob: "**/*.sh"
+      run: for f in {staged_files}; do bash -n "$f" || exit 1; done
+    clang-format:
+      glob: "**/*.{c,cc,h,mm}"
+      run: clang-format -i {staged_files}
+      stage_fixed: true
+    json:
+      glob: "**/*.json"
+      run: for f in {staged_files}; do jq empty "$f" || exit 1; done
+    desktop-entry:
+      glob: "**/*.{desktop,desktop.in}"
+      run: >-
+        fill=$(sed -n 's/^set(\(NIGHTCAP_APP_[A-Z_]*\) "\(.*\)")$/s|@\1@|\2|g/p' cmake/NightcapIdentity.cmake);
+        for f in {staged_files}; do
+          case $f in
+            *.in) t=$(mktemp --suffix=.desktop); sed "$fill" "$f" >"$t"; desktop-file-validate "$t"; s=$?; rm -f "$t" ;;
+            *) desktop-file-validate "$f"; s=$? ;;
+          esac;
+          [ $s -eq 0 ] || exit 1;
+        done
+    changelog-width:
+      glob: "{CHANGELOG.md}"
+      run: >-
+        git diff --cached -U0 -- {staged_files} |
+        awk '/^\+[^+]/ && length($0) > 131 { print "added changelog line over 130 characters: " substr($0, 2); bad = 1 } END { exit bad }'

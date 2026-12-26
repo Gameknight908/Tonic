@@ -1,0 +1,8 @@
+Tonic's launcher window follows the page and row layout of the settings
+window of Nightcap (https://github.com/CoderDayton/nightcap), a fork of
+mocktail, licensed under the Apache License 2.0.
+
+The launcher's look follows the owner's Acrobat UI design system.
+
+The launcher's font is Inter, (c) The Inter Project Authors, under the SIL Open
+Font License 1.1, cut to the letters it shows.

@@ -1,0 +1,1072 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tonic</title>
+<!-- Page and row layout after Nightcap's settings window (Apache-2.0); the look
+     after the Acrobat UI design system. See NOTICE.windows. -->
+<style>/*FONTS*/</style>
+<style>
+  /* Colours, type and shapes of the Acrobat UI design system: near black planes,
+     one silver accent, 1px hairlines, motion that eases. */
+  :root { color-scheme:dark;
+    --bg:#0a0a0a; --panel:#101010; --surface:#191919; --hover:#2a2a2a; --active:#303030; --border:#262626;
+    --edge:#373737; --text:#fff; --dim:#9b9b9b; --accent:#bdbdbd; --on-accent:#0a0a0a;
+    --wash:rgba(189,189,189,.13); --line:rgba(189,189,189,.24); --tab-hover:rgba(43,43,43,.48); }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { height:100vh; overflow:hidden; background:rgba(10,10,10,.8); color:var(--text);
+    font:14.4px/1.35 "Tonic Inter",Inter,"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; user-select:none; }
+  body.solid { background:var(--bg); }
+  svg { width:16px; height:16px; flex:none; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
+  button { font:inherit; color:inherit; cursor:pointer; }
+  button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  ::-webkit-scrollbar { width:7px; height:7px; }
+  ::-webkit-scrollbar-thumb { background:#494949; border-radius:6px; }
+  ::-webkit-scrollbar-thumb:hover { background:#636363; }
+  ::selection { background:rgba(189,189,189,.28); }
+
+  .btn { display:flex; align-items:center; justify-content:center; gap:8px; background:var(--surface); border:1px solid var(--border);
+    border-radius:6px; padding:6px 12px; }
+  .btn:hover:not(:disabled) { background:var(--hover); }
+  .btn:active:not(:disabled) { background:var(--active); }
+  .btn:disabled { opacity:.5; cursor:default; }
+  .btn.primary { background:linear-gradient(var(--wash),var(--wash)),var(--surface); border-color:rgba(189,189,189,.4); font-weight:600; }
+  .btn.primary:hover:not(:disabled) { background:linear-gradient(var(--wash),var(--wash)),var(--hover); border-color:var(--accent); }
+
+  #app { height:100vh; }
+  .menu { min-height:100vh; display:flex; flex-direction:column; justify-content:center; padding:0 28px; }
+  .stack { display:flex; flex-direction:column; gap:9px; padding:14px 0 18px; }
+  .brand { display:flex; align-items:center; justify-content:center; gap:14px; margin-bottom:6px; }
+  .brand img { width:58px; height:58px; }
+  .brand b { display:block; font-weight:600; font-size:28px; line-height:1.15; letter-spacing:-.02em; }
+  .brand small { color:var(--dim); font-size:12.5px; }
+  .launch { height:52px; border-radius:7px; }
+  .launch svg { color:var(--accent); width:18px; height:18px; }
+  .launch span { display:flex; flex-direction:column; align-items:flex-start; line-height:1.3; min-width:150px; }
+  .launch small { font-weight:400; font-size:12px; color:var(--dim); }
+  .pair { display:flex; gap:9px; }
+  .pair .btn { flex:1; height:36px; }
+  .pair svg { color:var(--dim); }
+
+  .settings { height:100vh; display:grid; grid-template:1fr auto / 208px 1fr; }
+  nav { grid-row:1 / 3; overflow-y:auto; padding:10px 10px 12px; background:var(--panel); border-right:1px solid var(--border); }
+  nav h3 { height:1px; margin:7px 8px; background:var(--border); }
+  nav button { display:flex; align-items:center; gap:12px; width:100%; padding:6px 10px; margin-bottom:2px; border:1px solid transparent;
+    border-radius:7px; background:none; color:var(--dim); text-align:left; }
+  nav button:hover { background:var(--tab-hover); color:var(--text); }
+  nav button.on { background:var(--surface); border-color:var(--border); color:var(--text); }
+  main { overflow-y:auto; padding:14px 20px 20px; }
+  h1 { display:flex; align-items:center; gap:10px; margin-bottom:12px; font-weight:600; font-size:20px; letter-spacing:-.01em; }
+  h1 svg { width:18px; height:18px; color:var(--accent); }
+  .card { margin-bottom:9px; padding:10px 12px 2px; background:var(--panel); border:1px solid var(--border); border-radius:7px; }
+  .card h2 { display:flex; align-items:center; gap:8px; margin-bottom:2px; color:var(--dim); font-weight:400; font-size:12px;
+    letter-spacing:.06em; text-transform:uppercase; }
+  .card h2::after { content:""; flex:1; height:1px; background:var(--border); }
+  .row { display:flex; align-items:center; gap:16px; padding:9px 0; min-height:48px; }
+  .row .t { flex:1; }
+  .row p { color:var(--dim); font-size:12.5px; margin-top:1px; }
+  .card .row + .row { border-top:1px solid var(--border); }
+  main > .row { margin-bottom:9px; padding:10px 12px; background:var(--panel); border:1px solid var(--border); border-radius:7px; }
+
+  input, select, textarea { background:var(--surface); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:5px 8px; font:inherit; }
+  input { width:150px; user-select:text; }
+  select { max-width:260px; appearance:none; -webkit-appearance:none; padding-right:28px; cursor:pointer;
+    background:var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%239b9b9b' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 9px center / 10px 6px; }
+  select:hover, input:hover, textarea:hover { border-color:var(--edge); }
+  input[type=text]:focus, input[type=number]:focus, textarea:focus { box-shadow:inset 0 -2px 0 var(--accent); outline:none; }
+  option { background:var(--surface); }
+  textarea { width:100%; min-height:210px; font:13px "Cascadia Mono",Consolas,monospace; user-select:text; }
+  .file { display:flex; align-items:center; gap:8px; }
+  .file .tag { max-width:170px; overflow:hidden; text-overflow:ellipsis; }
+  .tag { color:var(--dim); font-size:12px; border:1px solid var(--border); border-radius:999px; padding:2px 10px; white-space:nowrap; }
+
+  /* A checkbox: the design system has no sliding switch. */
+  .switch { position:relative; flex:none; width:18px; height:18px; border-radius:3.5px; background:var(--surface); border:1px solid var(--edge); }
+  .switch::after { content:""; position:absolute; left:5px; top:2px; width:5px; height:9px; border:solid var(--on-accent); border-width:0 2px 2px 0;
+    transform:rotate(45deg) scale(.4); opacity:0; }
+  .switch:hover:not(:disabled) { background:var(--hover); }
+  .switch.on, .switch.on:hover:not(:disabled) { background:var(--accent); border-color:var(--accent); }
+  .switch.on::after { opacity:1; transform:rotate(45deg) scale(1); }
+
+  .who { align-self:stretch; background:var(--panel); border:1px solid var(--border); border-radius:7px; padding:8px 10px; }
+  .who b { display:flex; align-items:center; gap:8px; color:var(--dim); font-weight:400; font-size:12px; letter-spacing:.06em; text-transform:uppercase; }
+  .who b::after { content:""; flex:1; height:1px; background:var(--border); }
+  .one { position:relative; display:flex; align-items:center; gap:10px; margin-top:6px; min-width:0; }
+  .one img, .one .blank { width:32px; height:32px; border-radius:50%; flex:none; background:var(--surface); }
+  .one .blank { display:flex; align-items:center; justify-content:center; color:var(--dim); border:1px solid var(--border); }
+  .names { display:flex; flex-direction:column; line-height:1.25; min-width:0; flex:1; text-align:left; }
+  .names span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .names small { color:var(--dim); font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .arrow { flex:none; width:26px; height:26px; display:flex; align-items:center; justify-content:center; border:1px solid transparent; border-radius:7px;
+    background:none; color:var(--dim); }
+  .arrow:hover { color:var(--text); background:var(--tab-hover); }
+  .arrow.on { background:var(--surface); border-color:var(--border); color:var(--text); }
+  .drop { position:absolute; right:0; bottom:calc(100% + 4px); z-index:5; min-width:240px; max-height:260px; overflow-y:auto; padding:5px;
+    background:var(--surface); border:1px solid var(--border); border-radius:7px;
+    box-shadow:0 0 0 1px rgba(0,0,0,.07), 0 0 0 4px rgba(0,0,0,.05), 0 8px 24px rgba(0,0,0,.4); }
+  .drop button { display:flex; flex-direction:column; align-items:flex-start; width:100%; padding:4px 8px; border:1px solid transparent;
+    border-radius:5px; background:none; line-height:1.3; }
+  .drop button:hover { background:rgba(55,55,55,.78); }
+  .drop button.on { background:var(--wash); border-color:var(--line); }
+  .drop small { color:var(--dim); font-size:12px; }
+
+  .person { display:flex; flex-wrap:wrap; align-items:center; gap:10px 12px; padding:10px 12px; margin-bottom:9px; background:var(--panel);
+    border:1px solid var(--border); border-radius:7px; }
+  .person .one { flex:1 1 200px; margin-top:0; }
+  .person label { display:flex; align-items:center; gap:8px; font-size:12.5px; color:var(--dim); }
+  .person .switch:disabled { opacity:.4; }
+  .clients, .tabs { display:flex; gap:6px; padding:4px; margin-bottom:10px; background:var(--surface); border-radius:8px; }
+  .clients { max-width:260px; }
+  .clients button, nav .tabs button { flex:1; justify-content:center; gap:0; margin:0; padding:3px 6px; border:1px solid transparent; border-radius:999px;
+    background:none; color:var(--dim); }
+  .clients button:hover, nav .tabs button:hover { color:var(--text); background:var(--tab-hover); }
+  .clients button.on, nav .tabs button.on { background:var(--panel); border-color:rgba(38,38,38,.9); color:var(--text); }
+
+  footer { display:flex; justify-content:flex-end; align-items:center; gap:9px; padding:9px 16px; background:var(--panel); border-top:1px solid var(--border); }
+  footer .btn { min-width:104px; }
+  footer .who { align-self:center; margin-right:auto; display:flex; align-items:center; gap:16px; padding:0; border:0; background:none; }
+  footer .who b { display:none; }
+  footer .who .one { margin-top:0; max-width:230px; }
+  .note { color:var(--dim); font-size:12.5px; margin-top:8px; white-space:pre-line; }
+  main > .note { margin:0 0 10px; }
+
+  /* Questions, over the window. */
+  .over { position:fixed; inset:0; z-index:20; display:flex; align-items:center; justify-content:center; padding:20px; background:rgba(0,0,0,.6); }
+  .box { width:100%; max-width:420px; max-height:100%; overflow-y:auto; padding:14px; background:var(--panel); border:1px solid var(--border);
+    border-radius:8px; box-shadow:0 0 0 5px rgba(0,0,0,.06), 0 0 0 11px rgba(0,0,0,.04), 0 12px 32px rgba(0,0,0,.5); }
+  .box b { display:block; font-weight:600; }
+  .box p { color:var(--dim); margin-top:6px; }
+  .box input:not([type=checkbox]):not([type=file]) { width:100%; margin-top:9px; }
+  .box textarea { min-height:120px; margin-top:9px; }
+  .box label.check { display:flex; align-items:center; gap:7px; margin-top:12px; color:var(--dim); font-size:12.5px; }
+  .box label.check input { width:auto; accent-color:var(--accent); }
+  .box .buttons { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; margin-top:14px; }
+  .box .buttons .btn { min-width:88px; }
+
+  /* The window shown while Roblox starts. */
+  .loading { height:100vh; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; padding:12px 32px 16px;
+    text-align:center; }
+  .loading canvas { display:block; width:240px; height:252px; flex:none; }
+  .loading .note { margin:0; min-height:18px; font-variant-numeric:tabular-nums; }
+  .loading .note, .loading .btn { transition:opacity .25s ease-out; }
+  .loading.leaving .note, .loading.leaving .btn { opacity:0; }
+
+  /* The fast flag editor. */
+  .tools { display:flex; flex-wrap:wrap; gap:8px; margin:9px 0; }
+  .tools input { flex:1 1 180px; width:auto; }
+  .flag { display:grid; grid-template-columns:18px minmax(0,1fr) 170px 26px; align-items:center; gap:10px; padding:5px 10px; margin-bottom:3px;
+    background:var(--panel); border:1px solid var(--border); border-radius:6px; }
+  .flag input[type=text] { width:100%; font:13px "Cascadia Mono",Consolas,monospace; }
+  .flag input[type=checkbox] { width:16px; height:16px; accent-color:var(--accent); }
+  .flag small { grid-column:2 / -1; color:#c9a866; font-size:12px; }
+  .flag.head { background:none; border-color:transparent; color:var(--dim); font-size:12px; margin-bottom:0; }
+  .count { color:var(--dim); font-size:12px; text-align:right; }
+
+  /* Movement. Off with the Animations switch or Windows' own setting. */
+  .btn, nav button, .arrow, .drop button, .clients button, .flag, .row, input, select, textarea, .switch, .switch::after {
+    transition:background-color .2s ease-out, border-color .2s ease-out, color .2s ease-out, transform .3s ease-out, opacity .25s ease-out,
+      box-shadow .27s ease-out; }
+  .btn:active:not(:disabled), .switch:active:not(:disabled) { transform:scale(.95); }
+  .launch:active:not(:disabled) { transform:scale(.98); }
+  @keyframes enter { from { opacity:0; transform:translateY(6px); } }
+  @keyframes fade { from { opacity:0; } }
+  main.enter { animation:enter .25s cubic-bezier(.33,1,.68,1) backwards; }
+  .menu.enter .stack > * { animation:enter .3s cubic-bezier(.33,1,.68,1) backwards; animation-delay:calc(var(--i) * 30ms); }
+  .drop.enter { animation:enter .18s cubic-bezier(.33,1,.68,1) backwards; }
+  .over { animation:fade .18s ease-out backwards; }
+  .over .box { animation:enter .22s cubic-bezier(.33,1,.68,1) backwards; }
+  body.still *, body.still *::before, body.still *::after { transition:none !important; }
+  body.still main, body.still .stack > *, body.still .drop, body.still .over, body.still .box { animation:none !important; }
+  @media (prefers-reduced-motion:reduce) {
+    *, *::before, *::after { transition:none !important; }
+    main, .stack > *, .drop, .over, .box { animation:none !important; }
+  }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+/*LOADING*/
+</script>
+<script>
+"use strict";
+const state = window.__launcher || { values: {}, mac: {}, devices: [], version: "", roblox: "", page: "home", dwm: false };
+const send = (message) => window.ipc.postMessage(JSON.stringify(message));
+
+const toggle = (key, name, about, fallback = false) => ({ key, name, about, kind: "toggle", fallback });
+const choice = (key, name, about, choices) => ({ key, name, about, kind: "choice", choices });
+const number = (key, name, about, min, max, step, placeholder) => ({ key, name, about, min, max, step, placeholder, kind: "number" });
+const file = (key, name, about = "") => ({ key, name, about, kind: "file" });
+const text = (key, name, about, placeholder) => ({ key, name, about, placeholder, kind: "text" });
+const action = (act, name, about, label, confirm) => ({ act, name, about, label, confirm, kind: "action" });
+// The Mac client keeps its settings in a file of its own.
+const onMac = (row) => Object.assign(row, { mac: true });
+const saved = (row) => (row.mac ? state.mac : state.values);
+
+// Our own drawings, 24 by 24.
+const ICONS = {
+  home: "M4 11l8-7 8 7M6 10v10h12V10", graphics: "M3 5h18v11H3zM9 20h6M12 16v4", input: "M8 3h8a3 3 0 013 3v12a3 3 0 01-3 3H8a3 3 0 01-3-3V6a3 3 0 013-3zM12 7v4",
+  appearance: "M12 3a9 9 0 100 18c2 0 1-3 3-3h3a3 3 0 003-3c0-7-4-12-9-12zM7.5 11h.01M10 7h.01M15 7.5h.01", sounds: "M9 18V6l11-2v12M9 18a3 3 0 11-6 0 3 3 0 016 0zM20 16a3 3 0 11-6 0 3 3 0 016 0z",
+  files: "M3 6h6l2 2h10v11H3z", performance: "M4 18a9 9 0 1116 0M12 14l4-5", audio: "M4 9h4l5-4v14l-5-4H4zM17 9a4 4 0 010 6",
+  discord: "M4 5h16v11H11l-5 4v-4H4z",
+  advanced: "M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M6 14v6", about: "M12 3a9 9 0 100 18 9 9 0 000-18zM12 11v6M12 7h.01",
+  flag: "M5 21V4M5 4h12l-2.5 4.5L17 13H5", down: "M6 9l6 6 6-6", person: "M12 12a4 4 0 100-8 4 4 0 000 8zM4 21a8 8 0 0116 0",
+  gear: "M12 8.5a3.5 3.5 0 100 7 3.5 3.5 0 000-7zM12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1",
+  android: "M7 9h10v8H7zM7 9a5 5 0 0110 0M8 3l1.5 2.5M16 3l-1.5 2.5M4 10v5M20 10v5M9.5 17v3M14.5 17v3", mac: "M5 5h14v10H5zM2 19h20",
+};
+
+function icon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", ICONS[name]);
+  svg.append(path);
+  return svg;
+}
+
+const WINDOW_SIZES = [["", "1280 x 720"], ["1600x900", "1600 x 900"], ["1920x1080", "1920 x 1080"],
+  ["2560x1440", "2560 x 1440"], ["3840x2160", "3840 x 2160"], ["fullscreen", "Full screen"]];
+
+// What is for all of Tonic, then each client's own.
+const TABS = [
+  ["Tonic", [["home"], ["launcher", "accounts"], ["appearance", "sounds", "discord"], ["about"]]],
+  // The two clients have the same pages, in the same order.
+  ["Android", [["graphics", "input"], ["performance", "audio", "files"], ["flags", "advanced"]]],
+  ["Mac", [["mac_graphics", "mac_input"], ["mac_performance", "mac_audio", "mac_files"], ["mac_flags", "mac_advanced"]]],
+];
+
+const PAGES = {
+  home: { name: "Home" },
+  graphics: { name: "Graphics", groups: [
+    ["Frame rate", [
+      number("fps_cap", "Frame rate cap", "1 to 240, the most Roblox allows. Leave empty for Roblox's own limit.", 1, 240, 1, "Roblox's"),
+      toggle("fps_counter", "Show frame rate", "A counter in the top left corner while you play."),
+      choice("vsync", "VSync", "Lines frames up with the display. On also holds the cap to your screen's refresh rate.",
+        [["default", "Default"], ["on", "On"], ["off", "Off"]]),
+      choice("present_mode", "Present mode", "Overrides VSync when set. Mailbox stops tearing without capping the frame rate.",
+        [["default", "Default"], ["fifo", "FIFO"], ["mailbox", "Mailbox"], ["immediate", "Immediate"]])]],
+    ["Display", [
+      choice("window", "Window size", "The size the window opens at; drag or maximise it any time. Sizes too big for this screen are left out.",
+        WINDOW_SIZES),
+      toggle("high_dpi", "High DPI rendering", "Draw at the display's full pixel density. Sharper, but slower."),
+      choice("compress_textures", "Compress textures", "Uses less video memory. Turn off if textures look wrong.",
+        [["auto", "Automatic"], ["on", "On"], ["off", "Off"]])]],
+    ["Leaving a game", [toggle("close_on_leave", "Close Tonic", "Instead of going back to the Roblox home screen.")]],
+    // Only with the add-on in Tonic's fizz folder.
+    ...(state.shaders ? [["Depth shaders", [
+      toggle("depth_shaders", "Depth shaders", "Fizz draws ReShade effects over the game from the next Play. " +
+        "Its menu key is on the Launcher page.")]]] : [])] },
+  input: { name: "Input", groups: [
+    ["Mouse", [
+      toggle("mouse_lock", "Lock mouse for the camera", "Holds the pointer in first person, shift lock and while right dragging.", true),
+      number("sensitivity", "Camera sensitivity", "How far the camera turns while the mouse is locked. 1 is normal.", 0.1, 10, 0.1, "1"),
+      toggle("raw_mouse", "Raw mouse input", "Ignores Windows pointer acceleration while the mouse is locked.", true)]],
+    ["Controller", [
+      toggle("gamepad", "Use controllers", "Xbox and other XInput controllers.", true),
+      number("deadzone", "Stick deadzone", "Percent of stick travel that counts as nothing. Raise it if the camera drifts.", 0, 90, 1, "8")]]] },
+  appearance: { name: "Appearance", groups: [
+    ["In Roblox, on Android and Mac", [
+      file("custom_font", "Font", "Used for Roblox's text."),
+      file("cursor_arrow", "Cursor", "The normal pointer, a PNG."),
+      file("cursor_far", "Cursor, out of reach", "Shown over things too far to use."),
+      file("cursor_text", "Text cursor", "Shown over text boxes.")]]] },
+  sounds: { name: "Sounds", groups: [["Character sounds, on Android and Mac",
+    [["sound_death", "Death"], ["sound_jump", "Jump"], ["sound_land", "Landing"], ["sound_steps", "Footsteps"],
+      ["sound_fall", "Falling"], ["sound_swim", "Swimming"], ["sound_get_up", "Getting up"], ["sound_splash", "Splash"]]
+      .map(([key, name]) => file(key, name))]] },
+  files: { name: "Files", groups: [
+    ["Folders", [
+      action("open_data", "Open data folder", "Roblox's saved files and cache.", "Open"),
+      action("open_logs", "Open log folder", "Send tonic.log when something breaks.", "Open"),
+      action("open_config", "Open config folder", "Where settings.json is kept.", "Open")]]] },
+  performance: { name: "Performance", groups: [["Processor", [
+      choice("performance", "Performance mode", "Throughput uses more cores for frame rate. Latency favours quick response.",
+        [["", "Balanced"], ["throughput", "Throughput"], ["latency", "Latency"]]),
+      choice("priority", "Process priority", "Gives Roblox the processor ahead of other programs.",
+        [["", "Normal"], ["above", "Above normal"], ["high", "High"]])]]] },
+  audio: { name: "Audio", groups: [["Sound", [
+    choice("output_device", "Output device", "", [["", "System default"], ...state.devices.map((d) => [d, d])]),
+    number("volume", "Volume", "0 to 100.", 0, 100, 1, "100")]]] },
+  discord: { name: "Discord", groups: [["Rich Presence, for Android and Mac", [
+      toggle("discord", "Show activity in Discord", "Discord must be open on this computer. Shows the game you are in, and the Tonic logo in the menus."),
+      toggle("discord_name", "Show the experience", "Its picture, name, maker and page button.", true),
+      toggle("discord_time", "Show time played", "", true),
+      toggle("discord_join", "Join button", "Lets others join your server. Never shown for private servers."),
+      text("discord_app", "Application ID", "Leave empty to show as Tonic, or use your own Discord application.", "Tonic's")]]] },
+  advanced: { name: "Advanced", groups: [
+    ["Troubleshooting", [
+      toggle("timings", "Timing log", "Writes timings.log in the log folder while you play, to find what makes it slow. " +
+        "Slows the game a little, so turn it off afterwards.")]],
+    ["Updates", [
+      toggle("update_roblox", "Update Roblox automatically", "Fetches new versions when you press Play.", true),
+      action("reinstall", "Reinstall Roblox", "Downloads the newest Roblox again on the next Play.", "Reinstall",
+        "Delete the downloaded Roblox and fetch it again?")]],
+    ["Account", [action("reset_android", "Reset this account",
+      "Signs it out of the Android client and clears everything it saved. Signing out in the game does the same.", "Reset",
+      "Clear everything the Android client saved for this account?")]],
+    ["Files", [action("clear_cache", "Clear Roblox cache", "Downloaded game files. Settings and sign in are kept.", "Clear",
+      "Clear the downloaded game files?")]]] },
+  flags: { name: "Fast flags", icon: "flag", groups: [] },
+  mac_flags: { name: "Fast flags", icon: "flag", groups: [] },
+  about: { name: "About", groups: [] },
+  accounts: { name: "Accounts", icon: "person", groups: [] },
+  launcher: { name: "Launcher", icon: "gear", groups: [
+    ["Accounts", [
+      toggle("multi_instance", "Multi instance", "Keeps this window open so you can launch again. Each copy uses its own account.")]],
+    ["Mods", [
+      toggle("custom_assets", "Use the mods folder", "Pictures, sounds and fonts in it replace Roblox's on Android and Mac, " +
+        "from the next Play. If Roblox reports error 304, turn this off.", true),
+      action("open_mods", "Mods folder", "Copy Roblox's layout, for example content\\textures.", "Open"),
+      ...((state.mods_unused || []).length ? [{ kind: "unused" }] : [])]],
+    // Only with the add-on in Tonic's fizz folder.
+    ...(state.shaders ? [["Depth shaders", [
+      choice("shader_key", "Shader menu key", "Opens and closes the Fizz menu on Android and Mac, from the next Play. " +
+        "Scroll Lock turns the effects off and on.",
+        ["Insert", "Home", "End", "Delete", "Page_Up", "Page_Down", "F6", "F7", "F8", "F9", "F11", "F12"]
+          .map((key) => [key, key.replace("_", " ")])),
+      action("open_shaders", "Fizz folder", "The add-on and what it saves.", "Open")]]] : []),
+    ["Window", [
+      choice("backdrop", "Window backdrop", "Mica and Acrylic need Windows 11.",
+        [["mica", "Mica"], ["acrylic", "Acrylic"], ["tabbed", "Mica Alt"], ["solid", "Solid"]]),
+      toggle("animations", "Animations", "Fades and slides in this window and the loading one.", true),
+      file("background", "Home background", "A picture behind the home page.")]],
+    ["Starting and closing", [
+      toggle("skip_launcher", "Skip launcher", "Start Roblox for Android straight away. Hold Shift while opening to see this window again."),
+      toggle("reopen_after_game", "Reopen when the game closes", "Brings this window back once Roblox ends."),
+      toggle("warn_running", "Warn before launching a running account",
+        "Asks first when the profile or account you launch is already playing.", true)]],
+    ["Updates", [
+      toggle("update_app", "Update Tonic automatically", "Checks for a new build when it opens, and for a new shader add-on if you have it.", true)]]] },
+  mac_graphics: { name: "Graphics", icon: "graphics", groups: [
+    ["Frame rate", [
+      onMac(choice("frame_rate", "Frame rate cap", "Roblox's leaves the cap to the in-game menu.",
+        [["", "Roblox's"], ["display", "Display"], ["unlimited", "Unlimited"],
+          ...["30", "60", "75", "90", "120", "144", "165", "240", "360"].map((n) => [n, n])])),
+      onMac(toggle("fps_counter", "Show frame rate", "A counter in the top left corner while you play.")),
+      onMac(toggle("vsync", "VSync", "Lines frames up with the display to stop tearing."))]],
+    ["Display", [
+      onMac(choice("window", "Window size", "The size the window opens at; drag or maximise it any time. Sizes too big for this screen are left out.",
+        WINDOW_SIZES)),
+      onMac(toggle("high_dpi", "High DPI rendering", "Draw at the display's full pixel density. Sharper, but slower.")),
+      onMac(choice("graphics.renderer", "Renderer", "Automatic uses Metal where the graphics card has Vulkan 1.3, else OpenGL.",
+        [["auto", "Automatic"], ["metal", "Metal (Vulkan)"], ["opengl", "OpenGL"]])),
+      onMac(choice("graphics.gpu", "Graphics card", "Automatic picks the fastest one. For Metal.",
+        [["auto", "Automatic"], ["NVIDIA", "NVIDIA"], ["AMD", "AMD"], ["Intel", "Intel"]]))]],
+    ["Picture, with Metal", [
+      onMac(choice("graphics.anti_aliasing", "Anti-aliasing", "Smooths edges.",
+        [["off", "Off"], ["taa", "TAA"], ["smaa", "SMAA"]])),
+      onMac(number("graphics.sharpness", "Sharpening", "0 to 100. At 0, anti-aliased pictures are still sharpened.", 0, 100, 1, "0")),
+      onMac(number("graphics.bloom", "Bloom", "Percent of each game's glow. 100 leaves it alone.", 0, 100, 1, "100")),
+      onMac(number("graphics.bloom_threshold", "Bloom threshold", "Raise it so only brighter things glow.", 0, 400, 1, "0"))]],
+    ["Leaving a game", [onMac(toggle("close_on_leave", "Close Roblox", "Instead of going back to the Roblox home screen."))]],
+    ...(state.shaders ? [["Depth shaders", [
+      onMac(toggle("depth_shaders", "Depth shaders", "Fizz draws ReShade effects over the game from the next Play. " +
+        "Needs Metal. Its menu key is on the Launcher page."))]]] : [])] },
+  mac_input: { name: "Input", icon: "input", groups: [
+    ["Mouse", [
+      onMac(number("sensitivity", "Camera sensitivity", "How far the camera turns while the mouse is locked. 1 is normal.", 0.1, 10, 0.1, "1")),
+      onMac(toggle("raw_mouse", "Raw mouse input", "Ignores Windows pointer acceleration while the mouse is locked.", true)),
+      onMac(toggle("system_cursor", "System cursor", "Shows Windows' own pointer instead of Roblox's."))]],
+    ["Controller", [
+      onMac(toggle("gamepad", "Use controllers", "Xbox and other controllers.", true)),
+      onMac(number("input.controller_deadzone", "Stick deadzone", "Percent of stick travel that counts as nothing. Raise it if the camera drifts.", 0, 50, 1, "0"))]]] },
+  mac_performance: { name: "Performance", icon: "performance", groups: [["Processor", [
+      onMac(choice("priority", "Process priority", "Gives Roblox the processor ahead of other programs.",
+        [["", "Normal"], ["above", "Above normal"], ["high", "High"]]))]]] },
+  mac_audio: { name: "Audio", icon: "audio", groups: [["Sound", [
+    onMac(choice("audio.output_device", "Output device", "", [["default", "System default"], ...state.devices.map((d) => [d, d])])),
+    onMac(number("volume", "Volume", "0 to 100.", 0, 100, 1, "100"))]]] },
+  mac_files: { name: "Files", icon: "files", groups: [
+    ["Folders", [
+      action("open_mac_data", "Open data folder", "Roblox's saved files and cache.", "Open"),
+      action("open_mac_logs", "Open log folder", "Send last-run.log when something breaks.", "Open"),
+      action("open_mac_config", "Open config folder", "Where settings.json is kept.", "Open")]]] },
+  mac_advanced: { name: "Advanced", icon: "advanced", groups: [
+    ["Troubleshooting", [
+      onMac(toggle("debug", "Detailed log", "Writes much more to the log. Turn it on before repeating a problem.")),
+      onMac(toggle("quiet", "Do not disturb", "Ad pages are not opened."))]],
+    ["Updates", [
+      onMac(toggle("update_roblox", "Update Roblox automatically", "Fetches new versions when you press Play.", true)),
+      action("mac_reinstall", "Reinstall Roblox", "Downloads the newest Roblox again on the next Play.", "Reinstall",
+        "Delete the downloaded Roblox and fetch it again?")]],
+    ["Account", [action("reset_mac", "Reset this account",
+      "Signs it out of the Mac client and clears everything it saved. Signing out in the game does the same.", "Reset",
+      "Clear everything the Mac client saved for this account?")]],
+    ["Files", [action("mac_clear_cache", "Clear Roblox cache", "Downloaded game files. Settings and sign in are kept.", "Clear",
+      "Clear the downloaded game files?")]]] },
+};
+
+function el(tag, attributes = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), attributes);
+  node.append(...children.filter((c) => c !== null));
+  return node;
+}
+
+function set(key, value) {
+  state.values[key] = value;
+  if (key === "backdrop") document.body.classList.toggle("solid", value === "solid" || !state.dwm);
+  if (key === "animations") document.body.classList.toggle("still", !value);
+  send({ set: key, value });
+  // The account bar shows the chosen ones, with their pictures.
+  if (key === "profile" || key === "profile_mac") {
+    send({ picture: key === "profile_mac", account: Number(value) });
+    go(shown);
+  }
+}
+
+function save(row, key, value) {
+  if (!row.mac) return set(key, value);
+  state.mac[key] = value;
+  send({ set_mac: key, value });
+}
+
+// A window needs room for its title bar too. One already chosen stays listed.
+function fits(size, values) {
+  const [width, height] = size.split("x").map(Number);
+  const scale = values.high_dpi ? devicePixelRatio : 1;
+  return !height || size === values.window || (width <= screen.width * scale && height < screen.height * scale);
+}
+
+function control(row) {
+  if (row.kind === "toggle") {
+    const on = saved(row)[row.key] ?? row.fallback;
+    const button = el("button", { className: "switch" + (on ? " on" : ""), ariaLabel: row.name });
+    button.onclick = () => save(row, row.key, button.classList.toggle("on"));
+    return button;
+  }
+  if (row.kind === "choice") {
+    const choices = row.key === "window" ? row.choices.filter(([size]) => fits(size, saved(row))) : [...row.choices];
+    const now = saved(row)[row.key] ?? row.choices[0][0];
+    // One typed in elsewhere stays listed.
+    if (!choices.some(([value]) => value === now)) choices.push([now, now]);
+    const select = el("select", {}, ...choices.map(([value, label]) => el("option", { value }, label)));
+    select.value = now;
+    select.onchange = () => save(row, row.key, select.value);
+    return select;
+  }
+  if (row.kind === "number" || row.kind === "text") {
+    const input = el("input", { type: row.kind === "number" ? "number" : "text", placeholder: row.placeholder, ariaLabel: row.name });
+    if (row.kind === "number") Object.assign(input, { min: row.min, max: row.max, step: row.step });
+    let now = saved(row)[row.key] ?? "";
+    input.value = row.kind === "number" && now !== "" ? Math.min(row.max, now) : now;
+    input.onchange = () => {
+      if (row.kind === "text") return save(row, row.key, input.value.trim());
+      if (input.value === "") return save(row, row.key, "");
+      const n = Math.min(row.max, Math.max(row.min, Number(input.value)));
+      input.value = row.step === 1 ? Math.round(n) : n;
+      save(row, row.key, Number(input.value));
+    };
+    // Saved while typing too: closing the window does not end the typing.
+    input.oninput = () => {
+      if (row.kind === "text") save(row, row.key, input.value.trim());
+      else if (input.checkValidity()) save(row, row.key, input.value && Number(input.value));
+    };
+    return input;
+  }
+  if (row.kind === "file") {
+    const current = state.values[row.key] || "";
+    const pick = el("button", { className: "btn" }, "Choose");
+    pick.onclick = () => send({ pick: row.key });
+    if (!current) return pick;
+    const clear = el("button", { className: "btn" }, "Clear");
+    clear.onclick = () => { set(row.key, ""); if (row.key === "background") state.background = ""; go(shown); };
+    return el("div", { className: "file" }, el("span", { className: "tag" }, current.split(/[\\/]/).pop()), pick, clear);
+  }
+  const button = el("button", { className: "btn" }, row.label);
+  button.onclick = () => {
+    const run = () => {
+      const client = { reset_android: "android", reset_mac: "mac" }[row.act];
+      if (client) return reset(client, chosen(client));
+      send({ act: row.act });
+    };
+    if (row.confirm) ask({ title: row.name, text: row.confirm, ok: row.label, then: run });
+    else run();
+  };
+  return button;
+}
+
+// Called by the program once a file has been picked.
+window.picked = (key, value, background) => {
+  state.values[key] = value;
+  state.background = background;
+  const at = document.querySelector("main")?.scrollTop ?? 0;
+  go(shown);
+  const main = document.querySelector("main");
+  if (main) main.scrollTop = at;
+};
+
+// The mods that will not show, so that a wrong name is not a mystery.
+function unused() {
+  const all = state.mods_unused;
+  const shown = all.slice(0, 20).join("\n") + (all.length > 20 ? "\nand " + (all.length - 20) + " more" : "");
+  return el("div", { className: "row" }, el("div", { className: "t" }, "Files not used everywhere",
+    el("p", { className: "note" }, shown)));
+}
+
+// A question over the window. `then` gets the box, and returning false keeps it open.
+let modal = null;
+function closeAsk() {
+  if (modal) modal.remove();
+  modal = null;
+}
+function ask({ title, text, body = [], ok = "OK", cancel = "Cancel", other, check, then, otherwise }) {
+  closeAsk();
+  const box = el("div", { className: "box", role: "dialog" }, el("b", {}, title), text ? el("p", {}, text) : null, ...body);
+  const tick = check ? el("input", { type: "checkbox" }) : null;
+  if (check) box.append(el("label", { className: "check" }, tick, check));
+  const press = (label, className, run) => {
+    const b = el("button", { className: "btn " + className }, label);
+    b.onclick = () => {
+      const mine = modal;
+      // Closed first, so that what runs may ask the next thing.
+      modal = null;
+      if (run && run(box, !!tick?.checked) === false) modal = mine;
+      else mine.remove();
+    };
+    return b;
+  };
+  box.append(el("div", { className: "buttons" },
+    cancel ? press(cancel, "", null) : null,
+    other ? press(other, "", otherwise) : null,
+    press(ok, "primary", then)));
+  modal = el("div", { className: "over" }, box);
+  document.body.append(modal);
+}
+
+// Fast flags: the saved text stays one JSON object, so both clients read it as before.
+const FLAG_NAME = /^(DF|SF|F)(Flag|Int|String|Log)[A-Za-z0-9_]+$/;
+
+// Ready-made ones, after Froststrap's. Each is the flags it sets.
+const PRESETS = [
+  { name: "Anti-aliasing", about: "Smooths jagged edges. More costs frame rate.", flags: ["FIntDebugForceMSAASamples"],
+    choices: [["", "Automatic"], ["1", "Off"], ["2", "2x"], ["4", "4x"]], to: (v) => ({ FIntDebugForceMSAASamples: v }) },
+  { name: "Texture quality", about: "Holds textures at one level of detail.", flags: ["DFIntTextureQualityOverride", "DFFlagTextureQualityOverrideEnabled"],
+    choices: [["", "Automatic"], ["0", "Low"], ["1", "Medium"], ["2", "High"], ["3", "Highest"]],
+    to: (v) => ({ DFIntTextureQualityOverride: v, DFFlagTextureQualityOverrideEnabled: "True" }) },
+  { name: "Graphics quality", about: "1 to 21, past the in-game slider's steps.", flags: ["DFIntDebugFRMQualityLevelOverride"],
+    choices: [["", "Automatic"], ...[1, 3, 5, 7, 10, 13, 16, 18, 21].map((n) => [String(n), String(n)])],
+    to: (v) => ({ DFIntDebugFRMQualityLevelOverride: v }) },
+  { name: "Gray sky", about: "A plain sky in place of the skybox.", flags: ["FFlagDebugSkyGray"], on: { FFlagDebugSkyGray: "True" } },
+  { name: "Remove grass", about: "Stops drawing terrain grass.",
+    flags: ["FIntFRMMinGrassDistance", "FIntFRMMaxGrassDistance", "FIntGrassMovementReducedMotionFactor"],
+    on: { FIntFRMMinGrassDistance: "0", FIntFRMMaxGrassDistance: "0", FIntGrassMovementReducedMotionFactor: "0" } },
+  { name: "Freeze lighting", about: "Pauses light updates. Faster, but shadows stop changing.", flags: ["DFFlagDebugPauseVoxelizer"],
+    on: { DFFlagDebugPauseVoxelizer: "True" } },
+];
+
+// Which tab of the editor, what is searched for, and what undo goes back to.
+let flagTab = "presets";
+let search = "";
+const past = { flags: [], mac_flags: [] };
+
+const word = (v) => (v === true ? "True" : v === false ? "False" : String(v));
+
+// A JSON object of flags, also when pasted without its braces or with a
+// trailing comma, or wrapped the way Sober keeps them.
+function parseFlags(text) {
+  let body = text.trim();
+  if (!body) return {};
+  if (!body.startsWith("{")) body = "{" + body;
+  if (!body.endsWith("}")) body = body.replace(/,\s*$/, "") + "}";
+  let parsed = JSON.parse(body.replace(/,(\s*})/g, "$1"));
+  if (parsed && typeof parsed.fflags === "object" && parsed.fflags) parsed = parsed.fflags;
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("That is not a list of flags.");
+  return Object.fromEntries(Object.entries(parsed).map(([name, value]) => {
+    if (value === null || typeof value === "object") throw new Error(name + " needs text, a number or true/false.");
+    return [name.trim(), word(value)];
+  }));
+}
+
+function problem(name, value) {
+  const kind = FLAG_NAME.exec(name);
+  if (!kind) return "Not a usual flag name. Check the spelling.";
+  if (name.endsWith("_PlaceFilter")) return "";
+  if (kind[2] === "Flag" && !/^(true|false)$/i.test(value)) return "Expects True or False.";
+  if (kind[2] === "Int" && !/^-?\d+$/.test(value)) return "Expects a whole number.";
+  return "";
+}
+
+function editor(id) {
+  const row = id === "mac_flags" ? onMac({}) : {};
+  const stored = () => saved(row).fflags || "";
+  let flags = {}, broken = "";
+  try { flags = parseFlags(stored()); } catch (e) { broken = e.message; }
+  const picked = new Set();
+
+  const keep = (next) => {
+    past[id].push(stored());
+    save(row, "fflags", Object.keys(next).length ? JSON.stringify(next, null, 1) : "");
+    go(shown);
+  };
+
+  const segment = el("div", { className: "clients" }, ...[["presets", "Presets"], ["editor", "Editor"]].map(([key, name]) => {
+    const b = el("button", { className: flagTab === key ? "on" : "" }, name);
+    b.onclick = () => { flagTab = key; go(shown); };
+    return b;
+  }));
+
+  const warning = el("p", { className: "note" }, row.mac
+    ? "Used from the next Play. Roblox's Mac client only takes the flags Roblox allows."
+    : "Used from the next Play. Tonic adds these to Roblox's own settings on Android, so Roblox's list of allowed " +
+      "flags does not stop them. Unusual flags could risk your account.");
+
+  if (broken) {
+    const clear = el("button", { className: "btn" }, "Start over");
+    clear.onclick = () => keep({});
+    return [warning, el("div", { className: "row" }, el("div", { className: "t" }, "The saved flags could not be read", el("p", {}, broken)), clear)];
+  }
+
+  if (flagTab === "presets") {
+    return [segment, warning, ...PRESETS.map((preset) => {
+      const without = () => Object.fromEntries(Object.entries(flags).filter(([name]) => !preset.flags.includes(name)));
+      let input;
+      if (preset.on) {
+        const on = Object.entries(preset.on).every(([name, value]) => flags[name] === value);
+        input = el("button", { className: "switch" + (on ? " on" : ""), ariaLabel: preset.name });
+        input.onclick = () => keep(on ? without() : { ...without(), ...preset.on });
+      } else {
+        const now = flags[preset.flags[0]] ?? "";
+        const choices = preset.choices.some(([v]) => v === now) ? preset.choices : [...preset.choices, [now, now]];
+        input = el("select", { ariaLabel: preset.name }, ...choices.map(([value, label]) => el("option", { value }, label)));
+        input.value = now;
+        input.onchange = () => keep(input.value ? { ...without(), ...preset.to(input.value) } : without());
+      }
+      return el("div", { className: "row" }, el("div", { className: "t" }, preset.name, el("p", {}, preset.about)), input);
+    })];
+  }
+
+  // Adds `list`, asking first about flags already set to something else.
+  const bring = (list) => {
+    const clash = Object.keys(list).filter((name) => name in flags && flags[name] !== list[name]);
+    if (!clash.length) return keep({ ...flags, ...list });
+    ask({
+      title: clash.length === 1 ? "1 flag is already set" : clash.length + " flags are already set",
+      text: clash.slice(0, 8).join(", ") + (clash.length > 8 ? " and more" : ""),
+      ok: "Replace", then: () => keep({ ...flags, ...list }),
+      other: "Keep mine", otherwise: () => keep({ ...list, ...flags }),
+    });
+  };
+  const complain = (message) => ask({ title: "That could not be added", text: message, cancel: null });
+  const read = (text) => {
+    try { bring(parseFlags(text)); } catch (e) { complain(e.message); }
+  };
+
+  const add = () => {
+    const name = el("input", { type: "text", placeholder: "Name, for example FIntDebugForceMSAASamples", spellcheck: false });
+    const value = el("input", { type: "text", placeholder: "Value", spellcheck: false });
+    ask({ title: "Add a flag", body: [name, value], ok: "Add", then: (box) => {
+      if (!name.value.trim()) return false;
+      bring({ [name.value.trim()]: value.value.trim() });
+    } });
+    name.focus();
+  };
+
+  const paste = () => {
+    const text = el("textarea", { spellcheck: false, placeholder: '{ "FFlagDebugSkyGray": "True" }' });
+    const file = el("input", { type: "file", accept: ".json,.txt" });
+    file.onchange = async () => { if (file.files[0]) text.value = await file.files[0].text(); };
+    ask({ title: "Import flags", text: "Paste a list from Froststrap, Bloxstrap, Fishstrap or Sober, or choose its file.",
+      body: [text, file], ok: "Import", then: () => { read(text.value); } });
+    text.focus();
+  };
+
+  const tool = (label, run, disabled = false) => {
+    const b = el("button", { className: "btn", disabled }, label);
+    b.onclick = run;
+    return b;
+  };
+  const drop = tool("Delete selected", () => keep(Object.fromEntries(Object.entries(flags).filter(([name]) => !picked.has(name)))), true);
+  const find = el("input", { type: "text", placeholder: "Search", value: search, ariaLabel: "Search flags", spellcheck: false });
+  const count = el("p", { className: "count" });
+  const table = el("div", {});
+
+  // Only the rows are drawn again while searching, so typing keeps its place.
+  const fill = () => {
+    const all = Object.entries(flags);
+    const listed = all.filter(([name]) => name.toLowerCase().includes(search.toLowerCase()));
+    count.textContent = (search ? listed.length + " of " : "") + all.length + (all.length === 1 ? " flag" : " flags");
+    table.replaceChildren(...(listed.length ? [el("div", { className: "flag head" }, el("span"), el("span", {}, "Name"), el("span", {}, "Value"), el("span"))]
+      : [el("p", { className: "note" }, all.length ? "Nothing matches." : "No flags yet. Add one, or drop a JSON file here.")]),
+      ...listed.map(([name, value]) => {
+        const box = el("input", { type: "checkbox", checked: picked.has(name), ariaLabel: "Select " + name });
+        box.onchange = () => { box.checked ? picked.add(name) : picked.delete(name); drop.disabled = !picked.size; };
+        const nameBox = el("input", { type: "text", value: name, ariaLabel: "Flag name", spellcheck: false });
+        nameBox.onchange = () => {
+          const to = nameBox.value.trim();
+          if (!to || to === name) { nameBox.value = name; return; }
+          if (to in flags) { nameBox.value = name; return complain(to + " is already in the list."); }
+          keep(Object.fromEntries(Object.entries(flags).map(([n, v]) => (n === name ? [to, v] : [n, v]))));
+        };
+        const valueBox = el("input", { type: "text", value, ariaLabel: "Value of " + name, spellcheck: false });
+        valueBox.onchange = () => keep({ ...flags, [name]: valueBox.value.trim() });
+        const remove = el("button", { className: "arrow", ariaLabel: "Delete " + name }, "✕");
+        remove.onclick = () => keep(Object.fromEntries(Object.entries(flags).filter(([n]) => n !== name)));
+        const wrong = problem(name, value);
+        return el("div", { className: "flag" }, box, nameBox, valueBox, remove, wrong ? el("small", {}, wrong) : null);
+      }));
+  };
+  find.oninput = () => { search = find.value; fill(); };
+  fill();
+
+  const tools = el("div", { className: "tools" },
+    tool("Add", add),
+    tool("Import", paste),
+    tool("Copy all", () => copy(JSON.stringify(flags, null, 2)), !Object.keys(flags).length),
+    drop,
+    tool("Delete all", () => ask({ title: "Delete every flag?", text: "Undo brings them back while this window is open.",
+      ok: "Delete all", then: () => keep({}) }), !Object.keys(flags).length),
+    tool("Undo", () => { save(row, "fflags", past[id].pop()); go(shown); }, !past[id].length));
+  const area = el("div", {}, tools, el("div", { className: "tools" }, find), count, table);
+  area.ondrop = async (event) => {
+    event.preventDefault();
+    const file = event.dataTransfer?.files?.[0];
+    if (file) read(await file.text());
+  };
+  return [segment, warning, area];
+}
+
+function copy(text) {
+  const box = el("textarea", { value: text });
+  document.body.append(box);
+  box.select();
+  document.execCommand?.("copy");
+  box.remove();
+}
+
+function logo() {
+  return el("img", { src: "data:image/svg+xml;charset=utf-8," + encodeURIComponent(state.logo), alt: "", width: 76, height: 76 });
+}
+
+function button(className, iconName, label, act, about) {
+  const b = el("button", { className: "btn " + className }, icon(iconName),
+    about === undefined ? el("span", {}, label) : el("span", {}, label, el("small", {}, about)));
+  if (act) b.onclick = act;
+  else b.disabled = true;
+  return b;
+}
+
+// Each client has its own chosen account; the Mac's follows Android's until picked.
+const CLIENTS = { android: "Android", mac: "Mac" };
+const chosen = (client) => Number(client === "mac" ? state.values.profile_mac || state.values.profile : state.values.profile) || 1;
+const profiles = () => Array.from({ length: state.profiles || 8 }, (_, i) => i + 1);
+const signedIn = (client, n) => ((state.who || [])[n - 1] || {})[client] || null;
+const running = (client, n) => !!((state.who || [])[n - 1] || {})[client + "_running"];
+const called = (it) => !it ? "Not signed in" : it.display || it.name || "Signed in";
+
+function choose(client, n) {
+  // Picking Android's leaves the Mac's where it was.
+  if (client === "android" && !state.values.profile_mac) {
+    state.values.profile_mac = String(chosen("mac"));
+    send({ set: "profile_mac", value: state.values.profile_mac });
+  }
+  set(client === "mac" ? "profile_mac" : "profile", String(n));
+}
+
+// The list the arrow opens: `android`, `mac` or none, and whether it just did.
+let dropped = null;
+let opened = null;
+
+// One account: its picture, its name and which profile of which client it is.
+function face(client, n) {
+  const it = signedIn(client, n);
+  return [
+    it && it.picture ? el("img", { src: it.picture, alt: "" }) : el("div", { className: "blank" }, icon(client)),
+    el("div", { className: "names" }, el("span", {}, called(it)),
+      el("small", {}, CLIENTS[client] + ", profile " + n + (it && it.name ? ", @" + it.name : "") + (running(client, n) ? ", running" : "")))];
+}
+
+// Who the launch buttons start, with an arrow for each client to pick another.
+function who() {
+  const row = (client) => {
+    const arrow = el("button", { className: "arrow" + (dropped === client ? " on" : ""), ariaLabel: "Choose the " + CLIENTS[client] + " account" }, icon("down"));
+    arrow.onclick = () => { dropped = dropped === client ? null : client; opened = dropped; go(shown); };
+    const list = dropped !== client ? null : el("div", { className: "drop" + (opened === client ? " enter" : "") }, ...profiles().map((n) => {
+      const it = signedIn(client, n);
+      const b = el("button", { className: n === chosen(client) ? "on" : "" }, el("span", {}, called(it)),
+        el("small", {}, "Profile " + n + (it && it.name ? ", @" + it.name : "") + (running(client, n) ? ", running" : "")));
+      b.onclick = () => { dropped = null; choose(client, n); };
+      return b;
+    }));
+    return el("div", { className: "one" }, ...face(client, chosen(client)), arrow, list);
+  };
+  return el("div", { className: "who" }, el("b", {}, "Accounts"), row("android"), row("mac"));
+}
+
+// Which client the account manager is showing.
+let managing = "android";
+
+// What an account launches with: what was chosen for it, else the client's settings.
+function option(client, n, key) {
+  const own = ((state.values.account_options || {})[client + "-" + n] || {})[key];
+  if (own !== undefined) return own;
+  if (key === "renderer") return state.mac["graphics.renderer"] === "opengl" ? "opengl" : "metal";
+  return !!(client === "mac" ? state.mac : state.values).depth_shaders;
+}
+
+function setOption(client, n, key, value) {
+  const all = { ...(state.values.account_options || {}) };
+  all[client + "-" + n] = { ...all[client + "-" + n], [key]: value };
+  set("account_options", all);
+  go(shown);
+}
+
+function launchAccount(client, n) {
+  choose(client, n);
+  launch(client, n);
+}
+
+// Where the Roblox account of this profile is already playing, if anywhere.
+function playing(client, n) {
+  const me = signedIn(client, n)?.name;
+  if (!me) return null;
+  for (const c of Object.keys(CLIENTS)) {
+    for (const m of profiles()) {
+      if ((c !== client || m !== n) && running(c, m) && signedIn(c, m)?.name === me) return [c, m];
+    }
+  }
+  return null;
+}
+
+// Every launch button comes here: `named` is the profile it asked for, if any.
+function launch(client, named) {
+  const start = (n) => send({ act: client === "mac" ? "play_mac" : "play", ...(n ? { account: n } : {}) });
+  const question = (title, text, ok, then) => {
+    // Read each time: the first question may have just turned the rest off.
+    if (state.values.warn_running === false) return then();
+    ask({ title, text, ok, check: "Don't warn me again", then: (box, never) => {
+      if (never) set("warn_running", false);
+      then();
+    } });
+  };
+  const same = (n, then) => {
+    const where = playing(client, n);
+    if (!where) return then();
+    question("This account is already playing",
+      called(signedIn(client, n)) + " is running on " + CLIENTS[where[0]] + " profile " + where[1] +
+      ". Roblox can disconnect one of them.", "Launch anyway", then);
+  };
+  const n = named || chosen(client);
+  // With one copy allowed, the program itself says why it cannot start.
+  if (!running(client, n) || !state.values.multi_instance) return same(n, () => start(named));
+  const free = profiles().find((m) => !running(client, m));
+  if (!free) return ask({ title: "Every profile is running", text: "Close a game first.", cancel: null });
+  question("Profile " + n + " is already running", "Launch profile " + free + " instead?", "Launch profile " + free,
+    () => same(free, () => start(free)));
+}
+
+// Called by the program when a game starts or closes.
+window.running = (list) => {
+  let changed = false;
+  list.forEach(([android, mac], i) => {
+    const both = (state.who ||= [])[i] ||= { android: null, mac: null };
+    if (!!both.android_running !== android || !!both.mac_running !== mac) changed = true;
+    Object.assign(both, { android_running: android, mac_running: mac });
+  });
+  // Not while something is being typed or chosen: drawing again would lose it.
+  if (changed && !document.activeElement?.matches?.("input, textarea, select")) go(shown);
+};
+
+function reset(client, n) {
+  send({ act: "reset_" + client, account: n });
+  // A cleared account is nobody's: shown so, unless it is running and was left.
+  const both = (state.who || [])[n - 1];
+  if (both && !running(client, n)) { both[client] = null; go(shown); }
+}
+
+// The account manager: every signed-in account of one client, how it launches,
+// and a way to add another.
+function manager() {
+  const client = managing;
+  const clients = el("div", { className: "clients" }, ...Object.entries(CLIENTS).map(([key, name]) => {
+    const b = el("button", { className: key === client ? "on" : "" }, name);
+    b.onclick = () => { managing = key; go(shown); };
+    return b;
+  }));
+  const usable = client !== "mac" || state.mac_built;
+  const cards = profiles().filter((n) => signedIn(client, n) || running(client, n)).map((n) => {
+    const card = el("div", { className: "person" }, el("div", { className: "one" }, ...face(client, n)));
+    const opengl = client === "mac" && option(client, n, "renderer") === "opengl";
+    if (client === "mac") {
+      const select = el("select", { ariaLabel: "Mac version" }, el("option", { value: "metal" }, "Metal"), el("option", { value: "opengl" }, "OpenGL"));
+      select.value = option(client, n, "renderer");
+      select.onchange = () => setOption(client, n, "renderer", select.value);
+      card.append(el("label", {}, "Version", select));
+    }
+    if (state.shaders) {
+      const on = !opengl && option(client, n, "shaders");
+      const shaders = el("button", { className: "switch" + (on ? " on" : ""), ariaLabel: "Shaders", disabled: opengl });
+      shaders.onclick = () => setOption(client, n, "shaders", !on);
+      card.append(el("label", {}, opengl ? "Shaders need Metal" : "Shaders", shaders));
+    }
+    const launch = el("button", { className: "btn primary", disabled: !usable || running(client, n) }, "Launch");
+    launch.onclick = () => launchAccount(client, n);
+    const out = el("button", { className: "btn" }, "Sign out");
+    out.onclick = () => ask({ title: "Sign out of " + called(signedIn(client, n)) + "?",
+      text: "This clears everything the " + CLIENTS[client] + " client saved for this account.", ok: "Sign out", then: () => reset(client, n) });
+    card.append(launch, out);
+    return card;
+  });
+  const free = profiles().find((n) => !signedIn(client, n) && !running(client, n));
+  const add = el("button", { className: "btn primary", disabled: !usable || !free }, "Add account");
+  add.onclick = () => launchAccount(client, free);
+  return [clients,
+    ...(cards.length ? cards : [el("p", { className: "note" }, "No " + CLIENTS[client] + " accounts yet.")]),
+    el("div", { className: "row" }, el("div", { className: "t" }, "Add an account",
+      el("p", {}, free ? "Opens profile " + free + " so you can sign in inside Roblox." : "All profiles are in use.")), add)];
+}
+
+// Called by the program once an account's picture has arrived.
+window.pictured = (client, n, picture) => {
+  const it = signedIn(client, n);
+  if (it && picture) { it.picture = picture; go(shown); }
+};
+
+// The small window: what to launch, and the way to the settings.
+function menu() {
+  const stack = el("div", { className: "stack" },
+    el("div", { className: "brand" }, logo(), el("div", {}, el("b", {}, "Tonic"), el("small", {}, "Version " + state.version))),
+    button("launch primary", "android", "Launch Android", () => launch("android"),
+      state.roblox ? "Cordial, Roblox " + state.roblox : "Cordial, downloads Roblox first"),
+    button("launch", "mac", "Launch Mac", state.mac_built ? () => launch("mac") : null,
+      state.mac_built ? "Nightcap, Roblox for macOS" : "Not built yet"),
+    el("div", { className: "pair" },
+      button("", "gear", "Settings", () => go("graphics")),
+      button("", "about", "About", () => go("about"))),
+    who());
+  [...stack.children].forEach((child, i) => child.style.setProperty("--i", i));
+  const root = el("div", { className: "menu" }, stack);
+  if (state.background) {
+    root.style.background = `linear-gradient(rgba(10,10,10,.62), rgba(10,10,10,.8)), url("${state.background}") center / cover`;
+  }
+  return root;
+}
+
+function content(id) {
+  const page = PAGES[id];
+  const main = el("main", {}, el("h1", {}, icon(page.icon || id), page.name));
+  if (id === "about") {
+    main.append(el("img", { src: "data:image/svg+xml;charset=utf-8," + encodeURIComponent(state.wordmark), alt: "Tonic", width: 320 }));
+    main.append(el("p", { className: "note" }, "Tonic " + state.version +
+      "\nBuilt on Cordial. Settings layout after Nightcap, look after Acrobat UI.\nNot made or endorsed by Roblox."));
+  }
+  if (id === "accounts") main.append(...manager());
+  if (id === "flags" || id === "mac_flags") main.append(...editor(id));
+  for (const [title, rows] of page.groups) {
+    main.append(el("section", { className: "card" }, el("h2", {}, title), ...rows.map((row) => row.kind === "unused" ? unused()
+      : el("div", { className: "row" },
+          row.key === "depth_shaders" ? fizzIcon() : null,
+          el("div", { className: "t" }, row.name, row.about ? el("p", {}, row.about) : null), control(row)))));
+  }
+  return main;
+}
+
+// The add-on's own mark, beside what belongs to it.
+function fizzIcon() {
+  return el("img", { src: "data:image/svg+xml;charset=utf-8," + encodeURIComponent(state.fizz), alt: "", width: 30, height: 30 });
+}
+
+function settings(id) {
+  const [tab, sections] = TABS.find(([, sections]) => sections.flat().includes(id));
+  const nav = el("nav", {}, el("div", { className: "tabs" }, ...TABS.map(([name, sections]) => {
+    const b = el("button", { className: name === tab ? "on" : "" }, name);
+    // Home is the small window, so the first tab opens on the page after it.
+    b.onclick = () => go(sections.flat().find((page) => page !== "home"));
+    return b;
+  })));
+  for (const [n, ids] of sections.entries()) {
+    if (n) nav.append(el("h3"));
+    for (const other of ids) {
+      const b = el("button", { className: other === id ? "on" : "" }, icon(PAGES[other].icon || other), PAGES[other].name);
+      b.onclick = () => go(other);
+      nav.append(b);
+    }
+  }
+  const mac = tab === "Mac";
+  const play = el("button", { className: "btn primary", disabled: mac && !state.mac_built }, mac ? "Launch Mac" : "Launch Android");
+  play.onclick = () => launch(mac ? "mac" : "android");
+  const close = el("button", { className: "btn" }, "Close");
+  close.onclick = () => go("home");
+  return el("div", { className: "settings" }, nav, content(id), el("footer", {}, who(), play, close));
+}
+
+// The window shown from Play until the game is up.
+let art = null;
+function loading() {
+  const cancel = el("button", { className: "btn" }, state.cancel || "Cancel");
+  cancel.onclick = () => send({ act: "cancel" });
+  const canvas = el("canvas", { role: "img", ariaLabel: "Tonic" });
+  const still = state.values.animations === false || Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+  art = splash(canvas, still, () => send({ act: "done" }));
+  return el("div", { className: "loading" }, canvas,
+    el("p", { className: "note", id: "status" }, state.status || state.title || ""), cancel);
+}
+
+// Called by the program as it gets on: what it is doing, and how far along if known.
+window.progress = (text, percent) => {
+  const status = document.getElementById("status");
+  if (!status) return;
+  status.textContent = text + (percent === null ? "" : " " + percent + "%");
+  art.progress(percent);
+};
+
+// Called once the game is up. The answer is a "done" message, after the way out.
+window.ready = () => {
+  if (!art) return;
+  document.querySelector(".loading").classList.add("leaving");
+  art.ready();
+};
+
+// The small window is made as tall as what is in it.
+let tall = 0;
+function fit() {
+  const stack = document.querySelector(".stack");
+  const height = stack ? Math.ceil(stack.offsetHeight) : 0;
+  if (!height || height === tall) return;
+  tall = height;
+  send({ view: "menu", height });
+}
+
+let view = "";
+let shown = "home";
+
+function go(id) {
+  const same = id === shown && view !== "";
+  // The same page drawn again stays where it was scrolled to.
+  const scrolled = same ? document.querySelector("main")?.scrollTop : 0;
+  if (!same) closeAsk();
+  shown = id;
+  const next = id === "home" ? "menu" : "settings";
+  const changed = next !== view;
+  view = next;
+  const page = id === "home" ? menu() : settings(id);
+  // Only a page arrived at slides in, not one drawn again.
+  if (!same) (page.querySelector("main") || page).classList.add("enter");
+  document.getElementById("app").replaceChildren(page);
+  opened = null;
+  if (changed) { tall = 0; send({ view: next }); }
+  if (next === "menu") fit();
+  const main = document.querySelector("main");
+  if (main && scrolled) main.scrollTop = scrolled;
+}
+
+// A click anywhere else closes the arrow's list.
+document.addEventListener("click", (event) => {
+  if (dropped && !event.target.closest(".drop, .arrow")) { dropped = null; go(shown); }
+});
+document.addEventListener("keydown", (event) => { if (event.key === "Escape") closeAsk(); });
+// A file dropped beside the editor must not open in place of this page.
+document.addEventListener("dragover", (event) => event.preventDefault());
+document.addEventListener("drop", (event) => event.preventDefault());
+document.body.classList.toggle("solid", !state.dwm || state.values.backdrop === "solid");
+document.body.classList.toggle("still", state.values.animations === false);
+if (state.page === "loading") document.getElementById("app").replaceChildren(loading());
+else {
+  go(PAGES[state.page] ? state.page : "home");
+  if (window.ResizeObserver) {
+    new ResizeObserver(() => { if (view === "menu") fit(); }).observe(document.getElementById("app"));
+  }
+  document.fonts?.ready.then(() => { if (view === "menu") fit(); });
+}
+</script>
+</body>
+</html>

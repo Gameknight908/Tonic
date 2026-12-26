@@ -1,0 +1,12 @@
+*.apk
+*.apks
+*.xapk
+libroblox.so
+# Everything made on the way, and what is run.
+/build/
+/dist/
+target/
+*.log
+*.dmp
+# A builder's own notes.
+/PROGRESS.md

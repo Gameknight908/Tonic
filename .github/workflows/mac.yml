@@ -1,0 +1,101 @@
+# The Mac client's full check: build and test on Linux, then run on Windows.
+# With `publish`, a build that passes replaces the mac-test-build release.
+name: mac
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        default: ''
+      publish:
+        type: boolean
+        default: false
+      build_only:
+        type: boolean
+        default: false
+  workflow_dispatch:
+    inputs:
+      publish:
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: mac
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref }}
+      # SDL is built from source; keeping what was built saves most of the job.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            mac/rust/target
+          key: rust-${{ hashFiles('mac/rust/Cargo.lock') }}-${{ inputs.build_only }}
+      - name: Install the compilers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq g++-mingw-w64-x86-64 clang lld libgtest-dev libvulkan-dev nlohmann-json3-dev >/dev/null
+          rustup target add x86_64-pc-windows-gnu
+      - run: ci/check.sh
+        env:
+          BUILD_ONLY: ${{ inputs.build_only }}
+      - run: ci/package.sh
+      - run: cp ci/check-windows.sh ci/screenshot.ps1 out/windows/ && cp -r out/TonicMac out/windows/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-check
+          path: mac/out/windows
+          retention-days: 7
+      - name: Zip the build
+        run: cd out && zip -qr TonicMac.zip TonicMac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TonicMac
+          path: mac/out/TonicMac.zip
+          retention-days: 14
+
+  windows:
+    needs: linux
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: windows-check
+      # OpenGL for a runner with no graphics card, from MSYS2's own packages.
+      - run: /c/msys64/usr/bin/pacman.exe -Sy --noconfirm --needed mingw-w64-ucrt-x86_64-mesa
+        shell: bash
+      - run: bash check-windows.sh
+        shell: bash
+
+  publish:
+    needs: windows
+    if: inputs.publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: TonicMac
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A build from main is "mac-test-build". Work still on a branch gets its
+          # own release, so the daily update from main cannot replace it.
+          # ("test-build" is the Android client's, which copies of Tonic.exe read.)
+          tag=mac-test-build title="Mac test build"
+          if [ "$GITHUB_REF_NAME" != main ]; then tag=mac-morning-build title="Latest Mac work"; fi
+          notes="Unzip and double-click TonicMac.exe. It installs Roblox's Mac client beside itself and opens it on the sign-in screen. Signing in and joining a game are not tested yet."
+          gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$tag" TonicMac.zip --repo "$GITHUB_REPOSITORY" --target "${{ inputs.ref || github.sha }}" \
+            --prerelease --title "$title" --notes "$notes"

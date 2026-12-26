@@ -1,0 +1,82 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// FSR 3.1's motion vectors and reactive mask, made from the resolved depth
+// and the camera's reprojection, as the client gives neither.
+
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+// Conventional device depth (0 near), from depth.comp, this frame's and last.
+layout(binding = 0) uniform sampler2D depth;
+layout(binding = 5) uniform sampler2D PreviousDepth;
+layout(binding = 1) uniform sampler2D color;
+layout(binding = 2) uniform sampler2D opaque;
+// UV units: uv + motion is where the pixel was last frame.
+layout(binding = 3, rg16f) uniform writeonly image2D motion;
+layout(binding = 4, r8) uniform writeonly image2D reactive;
+// ToneLuma, last frame's (linear filtered) and this frame's.
+layout(binding = 6) uniform sampler2D previous_luma;
+layout(binding = 7, r16f) uniform writeonly image2D luma;
+layout(binding = 8) uniform sampler2D OwnMotion;
+
+layout(push_constant) uniform Inputs {
+  // This frame's clip space (NDC y up) to last frame's.
+  mat4 clip_to_previous;
+  uvec2 render;
+  uint has_opaque;
+  uint reset;
+  vec2 jitter;
+  vec2 previous_jitter;
+  uint has_own_motion;
+} p;
+
+float PreviousLuma(vec2 at) { return textureLod(previous_luma, at / vec2(p.render), 0.0).r; }
+
+vec2 PreviousRange(vec2 at) {
+  const vec4 l = textureGather(previous_luma, at / vec2(p.render), 0);
+  return vec2(min(min(l.x, l.y), min(l.z, l.w)), max(max(l.x, l.y), max(l.z, l.w)));
+}
+
+#include "held_motion.glsl"
+#include "own_motion.glsl"
+#include "reactive.glsl"
+
+void main() {
+  const uvec2 pixel = gl_GlobalInvocationID.xy;
+  if (any(greaterThanEqual(pixel, p.render))) return;
+  const ivec2 at = ivec2(pixel);
+
+  const vec3 scene = texelFetch(color, at, 0).rgb;
+  const float centre_luma = ToneLuma(scene, 1.0);
+  imageStore(luma, at, vec4(centre_luma));
+
+  const vec2 uv = (vec2(pixel) + 0.5) / vec2(p.render);
+  const float own_depth = texelFetch(depth, at, 0).r;
+  const vec4 previous = p.clip_to_previous * vec4(2.0 * uv.x - 1.0, 1.0 - 2.0 * uv.y, own_depth, 1.0);
+  vec2 moved = vec2(0.0);
+  float unexplained = 0.0;
+  const vec3 own = p.has_own_motion != 0u && p.reset == 0u ? texelFetch(OwnMotion, at, 0).xyz : vec3(0.0);
+  if (HasOwnMotion(own)) {
+    // FSR 3.1 checks its depth against last frame's itself.
+    moved = own.xy;
+  } else if (abs(previous.w) > 1.0e-6) {
+    const vec2 ndc = previous.xy / previous.w;
+    const vec2 previous_uv = vec2(0.5 * ndc.x + 0.5, 0.5 - 0.5 * ndc.y);
+    moved = previous_uv - uv;
+    // The sky has no distance to compare.
+    if (p.reset == 0u && own_depth < 1.0 - 1.0e-5) {
+      const HeldMotion choice = ChooseMotion(color, depth, at, p.render, centre_luma, previous_uv,
+                                             previous.z / previous.w, p.jitter, p.previous_jitter, 1.0);
+      if (choice.held) moved = vec2(0.0);
+      unexplained = choice.fromColour;
+    }
+  }
+  imageStore(motion, at, vec4(moved, 0.0, 0.0));
+
+  // As reactive where neither motion explains the pixel.
+  const float mask = p.has_opaque != 0u ? SeeThroughMask(scene, texelFetch(opaque, at, 0).rgb) : 0.0;
+  imageStore(reactive, at, vec4(max(mask, 0.9 * unexplained)));
+}

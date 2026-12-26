@@ -1,0 +1,9 @@
+--- !tapi-tbd
+tbd-version: 4
+targets: [ x86_64-macos ]
+install-name: '/usr/lib/libSystem.B.dylib'
+exports:
+  - targets: [ x86_64-macos ]
+    symbols: [ _test_mix, _test_sum, _test_length, _strcmp, _printf, _pthread_self, _pthread_create, _pthread_join,
+               _pthread_mutex_lock, _pthread_mutex_unlock, _pthread_once, _snprintf, _strcmp, _fopen, _fwrite, _fread, _fclose, _fprintf, _test_grow, _strlen, _dispatch_queue_create, _dispatch_get_global_queue, __dispatch_main_q, _dispatch_sync_f, _dispatch_async_f, _dispatch_async, _dispatch_semaphore_create, _dispatch_semaphore_signal, _dispatch_semaphore_wait, _dispatch_time, _dispatch_once_f, __NSConcreteStackBlock, __NSConcreteGlobalBlock, __Block_object_assign, __Block_object_dispose, _mkdir, _chdir, _getcwd, _mkstemp, _pwrite, _pread, _close, _unlink, "_opendir$INODE64", "_readdir$INODE64", _closedir, _strncmp, _strndup, _setenv, _getenv, _pthread_mutex_init, _pthread_cond_init, _pthread_cond_timedwait_relative_np, ___ulock_wait, _sscanf, _mbrtowc_l, _wcstol, _semaphore_create, _semaphore_signal, _semaphore_wait, _mach_task_self_, ___divti3, _socket, _kqueue, _kevent, _bind, _listen, _connect, _accept, _getsockname, _send, _recv, _write, _read, _poll, _fcntl, _socketpair, _getaddrinfo, _freeaddrinfo, ___error, _fork, _open, __NSGetExecutablePath, _access, _mmap, _fsync, "_statfs$INODE64", "_fstat$INODE64", _waitpid, _bootstrap_look_up, _bootstrap_port, _mach_msg, _dispatch_data_create, dyld_stub_binder ]
+...

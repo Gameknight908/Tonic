@@ -1,0 +1,206 @@
+# The exe to try: Tonic.exe, built for Windows, started once here, then
+# published as a pre-release in this repository.
+#
+# The start downloads Roblox's Android app onto the runner and runs it signed
+# out. Nothing from it is uploaded, cached or committed. The runner has no
+# graphics card, so the engine stops when it gets to drawing; the check is that
+# every startup step before that ran. It runs when this file changes, by hand,
+# or for upstream-cordial.yml, which gives the branch to build: that branch moves onto
+# main only if its build passes here.
+name: android
+
+on:
+  push:
+    branches: [main]
+    paths: [".github/workflows/android.yml"]
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-${{ github.ref }}-${{ inputs.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    outputs:
+      build: ${{ steps.stamp.outputs.build }}
+    env:
+      CARGO_TARGET_DIR: C:\t
+      # No Visual C++ redistributable to install: the exe stands alone.
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - name: Keep Unix line endings
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      # The exe compares this with the published one to know it is out of date.
+      - name: Number the build
+        id: stamp
+        shell: bash
+        run: |
+          build=$(date +%s)
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "CORDIAL_WIN_BUILD=$build" >> "$GITHUB_ENV"
+      - name: Get dynarmic and libjnivm
+        run: git submodule update --init --recursive --depth 1 android/third_party/dynarmic android/third_party/libjnivm
+      # Restored and saved by hand, so a failed start still keeps the build.
+      - uses: actions/cache/restore@v4
+        with:
+          path: C:\t
+          key: app-${{ hashFiles('android/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: app-${{ hashFiles('android/Cargo.lock') }}-
+      - name: Get the Boost headers
+        shell: bash
+        run: |
+          curl -sSfL -o boost.7z https://github.com/boostorg/boost/releases/download/boost-1.86.0/boost-1.86.0-b2-nodocs.7z
+          echo "0cc3832b89700596059eaba64635f4ca9ecdfdb5bc9e13e0533eb9efefe7f0b8  boost.7z" | sha256sum -c
+          7z x -bd -o"$(cygpath -w "$RUNNER_TEMP")" boost.7z 'boost-1.86.0/boost/*' > /dev/null
+          rm boost.7z
+      - name: Build
+        shell: cmd
+        env:
+          CORDIAL_BOOST_INCLUDE: ${{ runner.temp }}\boost-1.86.0
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
+          set "PATH=%VSINSTALLDIR%VC\Tools\Llvm\x64\bin;C:\Program Files\LLVM\bin;%PATH%"
+          cd android
+          cargo build --release -p cordial-win-load --features dynarmic || exit /b 1
+          dumpbin /nologo /dependents C:\t\release\cordialwin-load.exe
+      - uses: actions/cache/save@v4
+        with:
+          path: C:\t
+          key: app-${{ hashFiles('android/Cargo.lock') }}-${{ github.sha }}
+      - name: Put a software Vulkan driver on the runner
+        shell: pwsh
+        run: |
+          C:\msys64\usr\bin\pacman.exe -Sy --noconfirm --needed mingw-w64-ucrt-x86_64-mesa mingw-w64-ucrt-x86_64-vulkan-loader
+          $icd = Get-ChildItem C:\msys64\ucrt64\share\vulkan\icd.d\lvp_icd*.json | Select-Object -First 1
+          if (-not $icd) { throw "no software Vulkan driver in the MSYS2 mesa package" }
+          New-Item -Path HKLM:\SOFTWARE\Khronos\Vulkan\Drivers -Force | Out-Null
+          New-ItemProperty -Path HKLM:\SOFTWARE\Khronos\Vulkan\Drivers -Name $icd.FullName -Value 0 -PropertyType DWord -Force | Out-Null
+          $loader = Get-ChildItem C:\msys64\ucrt64\bin\*vulkan-1.dll | Select-Object -First 1
+          if (-not $loader) { throw "no Vulkan loader in the MSYS2 package" }
+          Copy-Item $loader.FullName C:\Windows\System32\vulkan-1.dll
+          echo "C:\msys64\ucrt64\bin" >> $env:GITHUB_PATH
+      - name: Start it as a person would
+        shell: bash
+        env:
+          CORDIAL_WIN_QUIET: "1"
+          CORDIAL_WIN_SECONDS: "30"
+          # The software driver reads ETC2 itself; convert anyway, as a
+          # player's card needs.
+          CORDIAL_FORCE_ETC_EMULATION: "1"
+          TONIC_PAD_TEST: "1"
+        run: |
+          # Start with settings chosen, so that the log shows them at work.
+          data="$(cygpath -u "$LOCALAPPDATA")/Tonic/android"
+          mods="$(cygpath -u "$LOCALAPPDATA")/Tonic/mods"
+          mkdir -p "$data/config" "$mods/content/sounds"
+          echo '{"fps_cap":20,"fps_counter":true,"window":"1600x900","performance":"throughput","priority":"above","volume":50,"discord":true,"update_app":false}' > "$data/config/settings.json"
+          printf 'x' > "$mods/content/sounds/tonic-check.ogg"
+          mkdir out
+          cp C:/t/release/cordialwin-load.exe out/Tonic.exe
+          set +e
+          timeout 900 out/Tonic.exe
+          echo "exit status $?"
+          log="$data/logs/tonic.log"
+          uniq -c "$log" > short.log
+          head -c 100000 short.log
+          echo "---- the end of the log"
+          tail -c 100000 short.log
+          echo "---- the settings at work"
+          grep -E "window:|of your own files|frame rate:|controller|camera lock|input:|left out|not saved" "$log" || true
+          grep -q "STEP nativeAppBridgeV2StartAppWithParams" "$log" &&
+          grep -q "window: 1600x900" "$log" &&
+          grep -q "1 of your own files" "$log"
+          status=$?
+          rm -rf "$data/config/settings.json" "$mods"
+          exit $status
+      # A stop with no message (abort, a failed stack check) shows its stack
+      # under the debugger, with every call into the Java side logged.
+      - name: Show where it stopped
+        if: failure()
+        shell: pwsh
+        env:
+          CORDIAL_JNI_TRACE: "1"
+          CORDIAL_WIN_SECONDS: "30"
+        run: |
+          $cdb = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe"
+          if (-not (Test-Path $cdb)) { throw "no debugger on this runner" }
+          $at = Get-Content "$env:LOCALAPPDATA\Tonic\android\roblox\installed.txt"
+          $env:_NT_SYMBOL_PATH = "C:\t\release"
+          # Access violations are the translator's own, handled by itself.
+          & $cdb -c "sxd av; g; .lastevent; kb 60; q" C:\t\release\cordialwin-load.exe $at[0] $at[1] > debug.log 2>&1
+          Get-Content debug.log | Select-String -NotMatch "JNIRobloxSettings|ModLoad" | Select-Object -Last 150
+      # The window before Roblox, pictured so that someone can look at it. The
+      # pictures go into the log as text.
+      - name: Picture the launcher and its settings
+        shell: pwsh
+        env:
+          CORDIAL_WIN_QUIET: "1"
+          CORDIAL_WIN_LAUNCHER_SECONDS: "16"
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          foreach ($page in "home", "graphics", "input", "advanced") {
+            $env:CORDIAL_WIN_LAUNCHER_PAGE = $page
+            $app = Start-Process out\Tonic.exe -PassThru
+            Start-Sleep 12
+            $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $picture = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
+            [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen($screen.Location, [System.Drawing.Point]::Empty, $screen.Size)
+            $picture.Save("$PWD\$page.jpg", [System.Drawing.Imaging.ImageFormat]::Jpeg)
+            "PICTURE-${page}:" + [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\$page.jpg"))
+            if (-not $app.WaitForExit(60000)) { $app.Kill(); throw "the window did not close by itself" }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tonic
+          path: out/Tonic.exe
+          retention-days: 14
+
+  publish:
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          fetch-depth: 0
+      # A plain push: it is refused, and nothing is published, if main has moved
+      # on since the branch was made.
+      - name: Keep what passed
+        if: inputs.ref != ''
+        run: git push origin HEAD:main
+      - uses: actions/download-artifact@v4
+        with:
+          name: Tonic
+      # The exe first: until version.txt matches it, no copy updates to it.
+      - name: Publish the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD: ${{ needs.windows.outputs.build }}
+        run: |
+          echo "$BUILD $(sha256sum Tonic.exe | cut -d' ' -f1)" > version.txt
+          if ! gh release view test-build > /dev/null 2>&1; then
+            gh release create test-build --prerelease --target "$(git rev-parse HEAD)" \
+              --title "Tonic test build" \
+              --notes "Downloads Roblox once, then starts it. Early test build."
+          fi
+          gh release edit test-build --title "Tonic test build"
+          gh release upload test-build Tonic.exe --clobber
+          # The same file under the old name, for copies from before the rename.
+          cp Tonic.exe CordialWin.exe
+          gh release upload test-build CordialWin.exe --clobber
+          gh release upload test-build version.txt --clobber

@@ -1,0 +1,83 @@
+# Once a day, bring in upstream Nightcap Mac's new commits. They are applied
+# over our Windows changes on a branch, checked (mac.yml), and only then moved
+# onto main and published. A clash or a failure changes nothing and opens an
+# issue.
+#
+# While the repository is private the daily run does nothing, since its Windows
+# check spends paid minutes. Running it by hand always works.
+name: upstream-mac
+
+on:
+  schedule:
+    - cron: '23 9 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: upstream
+
+jobs:
+  pull:
+    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      changed: ${{ steps.sync.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - id: sync
+        run: |
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          scripts/merge-upstream.sh nightcap
+          if ! git diff --cached --quiet; then
+            git commit -qm "Upstream Nightcap Mac up to $(cut -c1-12 mac/ci/upstream-commit)"
+            # Held on a side branch until it passes.
+            git push --force origin HEAD:refs/heads/mac-upstream-merge
+            echo "changed=true" >>"$GITHUB_OUTPUT"
+          fi
+
+  check:
+    needs: pull
+    if: needs.pull.outputs.changed == 'true'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/mac.yml
+    with:
+      ref: mac-upstream-merge
+      publish: true
+
+  keep:
+    needs: [pull, check]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - run: |
+          git fetch origin mac-upstream-merge
+          git push origin "origin/mac-upstream-merge:refs/heads/$GITHUB_REF_NAME"
+          git push origin --delete mac-upstream-merge
+
+  report:
+    needs: [pull, check, keep]
+    if: failure()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Updating from upstream Nightcap Mac failed"
+          open=$(gh issue list --repo "$GITHUB_REPOSITORY" --search "\"$title\" in:title" --json number --jq length)
+          if [ "$open" = 0 ]; then
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" \
+              --body "The newest Nightcap Mac changes did not apply or did not pass. The last working version is unchanged. Details: $RUN"
+          fi

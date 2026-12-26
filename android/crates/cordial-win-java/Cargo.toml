@@ -1,0 +1,20 @@
+[package]
+name = "cordial-win-java"
+description = "The Android Java side on Windows: libjnivm, upstream's classes and the guest's JNI over them (spec 06)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[features]
+dynarmic = ["cordial-guest/dynarmic"]
+
+[dependencies]
+cordial-guest = { path = "../cordial-guest" }
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[build-dependencies]
+cmake = "0.1"

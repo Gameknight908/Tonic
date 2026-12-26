@@ -1,0 +1,1640 @@
+#!/usr/bin/env bash
+# vkintox remote installer
+# usage: curl -fsSL https://vkintox.buwryy.net/setup | bash
+
+set -euo pipefail
+
+REPO="VKIntox/VKIntox"
+LAYER_ID="org.freedesktop.Platform.VulkanLayer.VKIntox"
+RELEASES_URL="${VKINTOX_RELEASES_URL:-https://git.buwryy.net/api/v1/repos/$REPO/releases?limit=100}"
+FALLBACK_RELEASES_URL="${VKINTOX_FALLBACK_RELEASES_URL:-https://api.github.com/repos/$REPO/releases?per_page=100}"
+EFFECT_PACKAGES_URL="${VKINTOX_EFFECT_PACKAGES_URL:-https://git.buwryy.net/$REPO/raw/branch/main/assets/EffectPackages.ini}"
+MARKER_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/VKIntox"
+MARKER=""
+ROSEMARY_LAYER_DIR="$MARKER_DIR/rosemary-x86_64"
+ROSEMARY_LAYER_MANIFEST="$ROSEMARY_LAYER_DIR/implicit_layer.d/VKIntox.json"
+ROSELINE_SETTINGS="${XDG_CONFIG_HOME:-$HOME/.config}/roseline/settings.toml"
+LAYER_BRANCH="26.08"
+
+METHOD=""
+WANT_VERSION=""
+LATEST=0
+ASSUME_YES=0
+DRY_RUN=0
+FORCE=0
+UNINSTALL=0
+WANT_EFFECTS=""
+APP_ID=""
+SYSTEM_KIND=""
+RPM_FLAVOR=""
+ASSET_GLOB=""
+SELECTED_TAG=""
+SELECTED_ASSET=""
+SELECTED_URL=""
+SELECTED_DIGEST=""
+TMP_DIR=""
+SUDO_PID=""
+TTY_SAVED=""
+
+if [[ -t 1 ]]; then
+    B='\033[1m'; BLUE='\033[34m'; GREEN='\033[32m'; YELLOW='\033[33m'; RED='\033[31m'; DIM='\033[2m'; NC='\033[0m'
+    SPIN_FRAMES=("⠋" "⠙" "⠹" "⠸" "⠼" "⠴" "⠦" "⠧" "⠇" "⠏")
+    NAV_HINT=$'\uf0d7\uf0d8'
+else
+    B=''; BLUE=''; GREEN=''; YELLOW=''; RED=''; DIM=''; NC=''
+    SPIN_FRAMES=()
+    NAV_HINT=''
+fi
+
+spin_pid=""
+start_spin() {
+    [[ ${#SPIN_FRAMES[@]} -gt 0 ]] || return 0
+    local msg="$1"
+    (
+        local i=0
+        while true; do
+            printf "\r  ${BLUE}${SPIN_FRAMES[$((i % ${#SPIN_FRAMES[@]}))]}${NC} %s  " "$msg"
+            ((i += 1))
+            sleep 0.12
+        done
+    ) &
+    spin_pid=$!
+    disown "$spin_pid" 2>/dev/null || true
+}
+
+stop_spin() {
+    if [[ -n "$spin_pid" ]]; then
+        kill "$spin_pid" 2>/dev/null || true
+        wait "$spin_pid" 2>/dev/null || true
+        spin_pid=""
+        [[ ! -t 1 ]] || printf '\r\033[K'
+    fi
+}
+
+say() { stop_spin; printf "${BLUE}  →${NC} %s\n" "$*"; }
+ok() { stop_spin; printf "${GREEN}  ✓${NC} %s\n" "$*"; }
+warn() { stop_spin; printf "${YELLOW}  !${NC} %s\n" "$*"; }
+die() { stop_spin; printf "${RED}  ✗${NC} %s\n" "$*" >&2; exit 1; }
+section() { stop_spin; printf "\n${BLUE}${B}%s${NC}\n" "$*"; }
+finish() { stop_spin; printf "\n${BLUE}${B}%s${NC}\n" "$*"; }
+need_cmd() { command -v "$1" >/dev/null 2>&1 || die "missing $1 — install it first"; }
+
+run_progress() {
+    local label="$1" log status
+    shift
+    log="$TMP_DIR/${label//[^a-zA-Z0-9_-]/_}.log"
+    start_spin "$label..."
+    if "$@" >"$log" 2>&1; then
+        ok "$label"
+    else
+        status=$?
+        stop_spin
+        cat "$log" >&2
+        die "$label failed (exit $status)"
+    fi
+}
+
+save_tty() {
+    if [[ -t 0 ]]; then
+        TTY_SAVED=$(stty -g 2>/dev/null || true)
+    elif { exec 3</dev/tty; } 2>/dev/null && [[ -t 3 ]]; then
+        TTY_SAVED=$(stty -g <&3 2>/dev/null || true)
+        exec 3<&-
+    fi
+}
+
+restore_tty() {
+    [[ -n "$TTY_SAVED" ]] || return 0
+    if [[ -t 0 ]]; then
+        stty "$TTY_SAVED" 2>/dev/null || true
+    elif { exec 3</dev/tty; } 2>/dev/null && [[ -t 3 ]]; then
+        stty "$TTY_SAVED" <&3 2>/dev/null || true
+        exec 3<&-
+    fi
+}
+
+start_sudo() {
+    [[ -z "$SUDO_PID" ]] || return 0
+    ( while true; do sudo -n true 2>/dev/null || exit; sleep 50; done ) &
+    SUDO_PID=$!
+    disown "$SUDO_PID" 2>/dev/null || true
+}
+
+stop_sudo() {
+    if [[ -n "$SUDO_PID" ]]; then
+        kill "$SUDO_PID" 2>/dev/null || true
+        wait "$SUDO_PID" 2>/dev/null || true
+        SUDO_PID=""
+    fi
+}
+
+cleanup() {
+    local status=$?
+    trap - EXIT HUP INT TERM
+    restore_tty
+    stop_sudo
+    if [[ -n "${TMP_DIR:-}" && -d "$TMP_DIR" ]]; then
+        rm -rf -- "$TMP_DIR"
+    fi
+    stop_spin
+    exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+usage() {
+    cat <<'EOF'
+usage:
+  curl -fsSL https://vkintox.buwryy.net/setup | bash
+  curl -fsSL https://vkintox.buwryy.net/setup | bash -s -- --system --latest --yes
+  curl -fsSL https://vkintox.buwryy.net/setup | bash -s -- --flatpak --app org.vinegarhq.Sober --version v0.2.0 --yes
+  curl -fsSL https://vkintox.buwryy.net/setup | bash -s -- uninstall
+
+options:
+  uninstall             remove the layer, keeping the config
+  --system, --flatpak   skip the install-method prompt
+  --roseline           install for x86-64 Rosemary under muvm/FEX on Fedora ARM64
+  --app <id>            flatpak app id to enable the layer for
+  --version <tag>       pick an exact release (e.g. v0.2.0)
+  --latest              skip the version prompt and take the recommended release
+  --effects             fetch ReShade effects and textures without asking
+  --no-effects          skip ReShade effects and textures
+  --yes, -y             skip the confirmation prompt
+  --reinstall           install the layer even when the marker matches
+  --dry-run             print what would be downloaded and installed
+EOF
+}
+
+while (($#)); do
+    case "$1" in
+        --system) METHOD=system; shift ;;
+        --flatpak) METHOD=flatpak; shift ;;
+        --roseline) METHOD=roseline; shift ;;
+        --app)
+            (($# >= 2)) || die "--app needs a value"
+            APP_ID="$2"
+            shift 2
+            ;;
+        --version)
+            (($# >= 2)) || die "--version needs a value"
+            WANT_VERSION="$2"
+            shift 2
+            ;;
+        --latest) LATEST=1; shift ;;
+        --effects) WANT_EFFECTS=yes; shift ;;
+        --no-effects) WANT_EFFECTS=no; shift ;;
+        --yes | -y) ASSUME_YES=1; shift ;;
+        --reinstall) FORCE=1; shift ;;
+        --dry-run) DRY_RUN=1; shift ;;
+        uninstall | --uninstall | -u) UNINSTALL=1; shift ;;
+        -h | --help) usage; exit 0 ;;
+        *) die "unknown option: $1" ;;
+    esac
+done
+[[ -z "$WANT_VERSION" || "$LATEST" -eq 0 ]] || die "--version and --latest cannot be combined"
+[[ -z "$METHOD" || "$METHOD" == "flatpak" || -z "$APP_ID" ]] || die "--app is only valid with --flatpak"
+
+select_menu() {
+    local prompt="$1"
+    shift
+    local -a labels=("$@")
+    local count=${#labels[@]}
+    local cursor=0 drawn=0 index key rest read_fd=0
+    SELECTED=0
+    ((count > 0)) || return 0
+
+    if [[ ! -t 0 ]]; then
+        if exec 3</dev/tty 2>/dev/null && [[ -t 3 ]]; then
+            read_fd=3
+        else
+            die "this step needs a terminal; use --system or --flatpak plus --version or --latest, and --yes"
+        fi
+    fi
+    need_cmd stty
+    stty -icanon min 1 time 0 -echo <&"$read_fd" 2>/dev/null || true
+    printf '\n'
+
+    while true; do
+        if ((drawn > 0)); then
+            printf '\033[%dA' "$drawn"
+        fi
+        printf "\r\033[K${B}%s${NC} ${DIM}%s${NC}\n" "$prompt" "$NAV_HINT"
+        for ((index = 0; index < count; index++)); do
+            if ((index == cursor)); then
+                printf "\r\033[K  ${BLUE}${B}>${NC} %b\n" "${labels[index]}"
+            else
+                printf "\r\033[K    %b\n" "${labels[index]}"
+            fi
+        done
+        drawn=$((count + 1))
+
+        key=""
+        IFS= read -rsn1 -u "$read_fd" key || true
+        [[ -n "$key" ]] || break
+        if [[ "$key" == $'\e' || "$key" == $'\033' ]]; then
+            rest=""
+            IFS= read -rsn2 -u "$read_fd" rest || true
+            case "$rest" in
+                '[A' | 'OA') cursor=$(((cursor - 1 + count) % count)) ;;
+                '[B' | 'OB') cursor=$(((cursor + 1) % count)) ;;
+            esac
+            continue
+        fi
+        case "$key" in
+            $'\r' | $'\n') break ;;
+            $'\003' | $'\004') die "aborted" ;;
+        esac
+    done
+
+    restore_tty
+    if ((read_fd == 3)); then exec 3<&-; fi
+
+    printf '\033[%dA' "$drawn"
+    for ((index = 0; index < drawn; index++)); do
+        printf '\r\033[K\n'
+    done
+    printf '\033[%dA' "$drawn"
+    printf "  ${GREEN}✓${NC} %b\n" "${labels[$cursor]}"
+    SELECTED=$cursor
+}
+
+confirm() {
+    ((ASSUME_YES)) && return 0
+    local fd=0
+    if [[ ! -t 0 ]]; then
+        if exec 3</dev/tty 2>/dev/null && [[ -t 3 ]]; then
+            fd=3
+        else
+            die "confirmation needs a terminal; pass --yes for unattended installs"
+        fi
+    fi
+    IFS= read -r -u "$fd" _ || die "aborted"
+    if ((fd == 3)); then exec 3<&-; fi
+}
+
+detect_system() {
+    local arch id like
+    arch="$(uname -m)"
+    case "$arch" in
+        x86_64)  HOST_ARCH="x86_64" ;;
+        aarch64 | arm64) HOST_ARCH="aarch64" ;;
+        *) die "vkintox ships x86_64 and aarch64 packages (this machine is $arch)" ;;
+    esac
+    id=""
+    like=""
+    if [[ -r /etc/os-release ]]; then
+        id="$(sed -n 's/^ID=//p' /etc/os-release | tr -d '"')"
+        like="$(sed -n 's/^ID_LIKE=//p' /etc/os-release | tr -d '"')"
+    fi
+    case " $id $like " in
+        *" arch "*) SYSTEM_KIND=arch ;;
+        *" debian "* | *" ubuntu "*) SYSTEM_KIND=deb ;;
+        *" suse "* | *" opensuse "*) SYSTEM_KIND=rpm; RPM_FLAVOR=suse ;;
+        *" fedora "* | *" rhel "* | *" centos "*) SYSTEM_KIND=rpm; RPM_FLAVOR=fedora ;;
+        *)
+            if command -v pacman >/dev/null 2>&1; then
+                SYSTEM_KIND=arch
+            elif command -v apt-get >/dev/null 2>&1; then
+                SYSTEM_KIND=deb
+            elif command -v zypper >/dev/null 2>&1; then
+                SYSTEM_KIND=rpm; RPM_FLAVOR=suse
+            elif command -v dnf >/dev/null 2>&1 || command -v yum >/dev/null 2>&1; then
+                SYSTEM_KIND=rpm; RPM_FLAVOR=fedora
+            else
+                die "system-wide installs are available for Fedora/openSUSE, Debian/Ubuntu and Arch; use --flatpak instead"
+            fi
+            ;;
+    esac
+    PACKAGE_ARCH="$HOST_ARCH"
+    case "$SYSTEM_KIND" in
+        rpm) ASSET_GLOB="*.$HOST_ARCH.rpm" ;;
+        deb)
+            # debian names its arches amd64 and arm64, not uname's x86_64/aarch64
+            if [[ "$HOST_ARCH" == "aarch64" ]]; then
+                ASSET_GLOB='*_arm64.deb'
+            else
+                ASSET_GLOB='*_amd64.deb'
+            fi
+            ;;
+        arch) ASSET_GLOB="*-$HOST_ARCH.pkg.tar.zst" ;;
+    esac
+}
+
+valid_flatpak_app_id() {
+    local id="$1"
+    local LC_ALL=C
+    ((${#id} <= 255)) || return 1
+    [[ "$id" =~ ^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*){1,}\.[A-Za-z_-][A-Za-z0-9_-]*$ ]]
+}
+
+require_flatpak_app_id() {
+    local id="${1:-}"
+    valid_flatpak_app_id "$id" ||
+        die "invalid flatpak app id: '$id' (use an id from: flatpak list --app --columns=application)"
+}
+
+flatpak_app_installed() {
+    local id
+    while IFS= read -r id; do
+        [[ "$id" == "$1" ]] && return 0
+    done < <(LC_ALL=C flatpak list --app --columns=application 2>/dev/null)
+    return 1
+}
+
+select_flatpak_app() {
+    need_cmd flatpak
+    if [[ -n "$APP_ID" ]]; then
+        require_flatpak_app_id "$APP_ID"
+        flatpak_app_installed "$APP_ID" ||
+            die "flatpak app $APP_ID is not installed"
+        return 0
+    fi
+
+    local -a ids=() names=() labels=()
+    while IFS=$'\t' read -r id name; do
+        [[ -n "$id" ]] || continue
+        ids+=("$id")
+        names+=("$name")
+    done < <(flatpak list --app --columns=application,name 2>/dev/null)
+    ((${#ids[@]})) || die "no flatpak apps are installed; install one first or use --system"
+
+    local -a order_ids=() order_labels=()
+    local preferred id index found
+    for preferred in org.vinegarhq.Sober net.buwryy.Roseline; do
+        found=0
+        for index in "${!ids[@]}"; do
+            if [[ "${ids[$index]}" == "$preferred" ]]; then
+                order_ids+=("$preferred")
+                order_labels+=("${GREEN}${preferred}${NC} (${names[$index]})")
+                found=1
+                break
+            fi
+        done
+        ((found)) || true
+    done
+    local -a rest=()
+    for id in "${ids[@]}"; do
+        [[ "$id" == "org.vinegarhq.Sober" || "$id" == "net.buwryy.Roseline" ]] && continue
+        rest+=("$id")
+    done
+    if ((${#rest[@]})); then
+        mapfile -t rest < <(printf '%s\n' "${rest[@]}" | LC_ALL=C sort)
+        for id in "${rest[@]}"; do
+            for index in "${!ids[@]}"; do
+                if [[ "${ids[$index]}" == "$id" ]]; then
+                    order_ids+=("$id")
+                    order_labels+=("$id (${names[$index]})")
+                    break
+                fi
+            done
+        done
+    fi
+
+    select_menu "which flatpak app should use vkintox?" "${order_labels[@]}"
+    APP_ID="${order_ids[$SELECTED]}"
+    require_flatpak_app_id "$APP_ID"
+}
+
+# sets RELEASES_HTTP; succeeds only on a 200 carrying a non-empty release list
+try_releases() {
+    local url="$1"
+    local -a auth=()
+    # a GitHub token must never be sent to any other host
+    [[ "$url" == https://api.github.com/* ]] && auth=("${AUTH_ARGS[@]}")
+    rm -f "$TMP_DIR/releases.json"
+    RELEASES_HTTP=$(curl -sSL --connect-timeout 10 --max-time 30 -w '%{http_code}' \
+        -H 'Accept: application/vnd.github+json' \
+        -H 'X-GitHub-Api-Version: 2022-11-28' \
+        "${auth[@]}" \
+        "$url" -o "$TMP_DIR/releases.json" 2>/dev/null) || RELEASES_HTTP="000"
+    [[ "$RELEASES_HTTP" == "200" ]] &&
+        jq -e 'type == "array" and length > 0' "$TMP_DIR/releases.json" >/dev/null 2>&1
+}
+
+fetch_releases() {
+    local primary
+    start_spin "fetching releases..."
+    if try_releases "$RELEASES_URL"; then
+        stop_spin
+        return 0
+    fi
+    primary="$RELEASES_HTTP"
+    warn "primary release server unavailable (HTTP $primary); trying GitHub"
+    start_spin "fetching releases from GitHub..."
+    if try_releases "$FALLBACK_RELEASES_URL"; then
+        ok "using releases from GitHub"
+        return 0
+    fi
+    case "$RELEASES_HTTP" in
+        403 | 429) die "GitHub API rate limit hit (HTTP $RELEASES_HTTP); set GH_TOKEN or wait and retry" ;;
+        200 | 404) die "no vkintox releases were found (primary HTTP $primary, GitHub HTTP $RELEASES_HTTP)" ;;
+        *) die "couldn't fetch releases (primary HTTP $primary, GitHub HTTP $RELEASES_HTTP)" ;;
+    esac
+}
+
+REL_TAG=() REL_BASE=() REL_CAT=() REL_HOTFIX=() REL_DATE=() REL_ASSET=() REL_URL=() REL_DIGEST=()
+declare -A BEST_IDX=()
+ORDERED_BASES=() VERSION_LABELS=() STABLE_BASES=() PREFIX_BASES=()
+
+load_releases() {
+    local tag date name url digest base suffix category hotfix
+    local -A seen=()
+    REL_TAG=() REL_BASE=() REL_CAT=() REL_HOTFIX=() REL_DATE=() REL_ASSET=() REL_URL=() REL_DIGEST=()
+    while IFS=$'\t' read -r tag date name url digest; do
+        [[ -n "$tag" && -n "$name" ]] || continue
+        # shellcheck disable=SC2254
+        case "$name" in
+            $ASSET_GLOB) ;;
+            *) continue ;;
+        esac
+        if [[ "$SYSTEM_KIND" == "rpm" ]]; then
+            if [[ "$RPM_FLAVOR" == "fedora" ]]; then
+                # match this Fedora release; non-Fedora rhel-likes take any fc build
+                local fedora
+                fedora=$(rpm -E '%{?fedora}' 2>/dev/null || true)
+                [[ "$name" == *".fc${fedora:-*}.$PACKAGE_ARCH.rpm" ]] || [[ -z "$fedora" && "$name" == *".fc"*".$PACKAGE_ARCH.rpm" ]] || continue
+            else
+                [[ "$name" != *".fc"* ]] || continue
+            fi
+        fi
+        [[ -z "${seen[$tag]:-}" ]] || continue
+        [[ "$tag" =~ ^v?([0-9]+(\.[0-9]+)+)(-(.+))?$ ]] || continue
+        base="${BASH_REMATCH[1]}"
+        suffix="${BASH_REMATCH[4]:-}"
+        category=0
+        hotfix=0
+        if [[ -z "$suffix" ]]; then
+            category=1
+        elif [[ "$suffix" =~ ^(hotfix|hf)([.-]?([0-9]+))?$ ]]; then
+            category=2
+            hotfix=$((10#${BASH_REMATCH[3]:-1}))
+        fi
+        seen[$tag]=1
+        REL_TAG+=("$tag")
+        REL_BASE+=("$base")
+        REL_CAT+=("$category")
+        REL_HOTFIX+=("$hotfix")
+        REL_DATE+=("$date")
+        REL_ASSET+=("$name")
+        REL_URL+=("$url")
+        REL_DIGEST+=("$digest")
+    done < <(jq -r '
+        .[] | select(.draft | not) as $r
+        | $r.assets[]?
+        | [$r.tag_name, ($r.published_at // $r.created_at // ""), .name, .browser_download_url, (.digest // "")]
+        | @tsv
+    ' "$TMP_DIR/releases.json")
+    if ((${#REL_TAG[@]} == 0)); then
+        if [[ "$METHOD" == "roseline" ]]; then
+            die "no Fedora $PACKAGE_ARCH packages were found for Rosemary"
+        elif [[ "$METHOD" == "system" ]]; then
+            die "no native packages for $SYSTEM_KIND were found in the releases; try --flatpak"
+        fi
+        die "no Flatpak packages were found in the releases"
+    fi
+}
+
+choose_releases() {
+    local i base category hotfix date key
+    local -A best_cat=() best_hot=() best_date=() best_idx=()
+    for i in "${!REL_TAG[@]}"; do
+        base="${REL_BASE[$i]}"
+        category="${REL_CAT[$i]}"
+        hotfix="${REL_HOTFIX[$i]}"
+        date="${REL_DATE[$i]}"
+        # prereleases each stand on their own, so preview 1 stays installable
+        # next to preview 2; plain bases collapse to the best category, so a
+        # hotfix replaces the stable tag it patches
+        if ((category == 0)); then
+            key="${REL_TAG[$i]}"
+        else
+            key="$base"
+        fi
+        if [[ -z "${best_idx[$key]:-}" ]]; then
+            best_cat[$key]=$category
+            best_hot[$key]=$hotfix
+            best_date[$key]=$date
+            best_idx[$key]=$i
+            continue
+        fi
+        if ((category > best_cat[$key])) ||
+            ((category == best_cat[$key] && hotfix > best_hot[$key])); then
+            best_cat[$key]=$category
+            best_hot[$key]=$hotfix
+            best_date[$key]=$date
+            best_idx[$key]=$i
+        elif ((category == best_cat[$key] && hotfix == best_hot[$key])) &&
+            [[ "$date" > "${best_date[$key]}" ]]; then
+            best_date[$key]=$date
+            best_idx[$key]=$i
+        fi
+    done
+    BEST_IDX=()
+    for key in "${!best_idx[@]}"; do
+        BEST_IDX[$key]="${best_idx[$key]}"
+    done
+}
+
+build_versions() {
+    local base index idx label
+    STABLE_BASES=()
+    PREFIX_BASES=()
+    for base in "${!BEST_IDX[@]}"; do
+        idx="${BEST_IDX[$base]}"
+        if ((REL_CAT[idx] >= 1)); then
+            STABLE_BASES+=("$base")
+        else
+            PREFIX_BASES+=("$base")
+        fi
+    done
+    if ((${#STABLE_BASES[@]})); then
+        mapfile -t STABLE_BASES < <(printf '%s\n' "${STABLE_BASES[@]}" | sort -Vr)
+    fi
+    if ((${#PREFIX_BASES[@]})); then
+        mapfile -t PREFIX_BASES < <(printf '%s\n' "${PREFIX_BASES[@]}" | sort -Vr)
+    fi
+    ORDERED_BASES=()
+    if ((${#STABLE_BASES[@]})); then ORDERED_BASES+=("${STABLE_BASES[@]}"); fi
+    if ((${#PREFIX_BASES[@]})); then ORDERED_BASES+=("${PREFIX_BASES[@]}"); fi
+    ((${#ORDERED_BASES[@]})) || die "no installable versions were found"
+
+    VERSION_LABELS=()
+    for index in "${!ORDERED_BASES[@]}"; do
+        base="${ORDERED_BASES[$index]}"
+        idx="${BEST_IDX[$base]}"
+        label="${REL_TAG[$idx]}"
+        if ((REL_CAT[idx] == 0)); then
+            label="${YELLOW}${label} (pre-release)${NC}"
+        elif ((index == 0)); then
+            label="${GREEN}${label} (recommended)${NC}"
+        fi
+        VERSION_LABELS+=("$label")
+    done
+}
+
+choose_version() {
+    local want want_base i base idx
+    if [[ -n "$WANT_VERSION" ]]; then
+        want="${WANT_VERSION#v}"
+
+        # An explicitly requested suffixed tag (rc/beta/hotfixN) must match
+        # exactly. A plain version like 0.2.0 resolves through BEST_IDX, so the
+        # newest -hotfixN build wins over the original stable tag.
+        if [[ "$want" == *-* ]]; then
+            for i in "${!REL_TAG[@]}"; do
+                if [[ "${REL_TAG[$i]#v}" == "$want" ]]; then
+                    SELECTED_TAG="${REL_TAG[$i]}"
+                    SELECTED_ASSET="${REL_ASSET[$i]}"
+                    SELECTED_URL="${REL_URL[$i]}"
+                    SELECTED_DIGEST="${REL_DIGEST[$i]}"
+                    return 0
+                fi
+            done
+            die "version $WANT_VERSION is not available for $METHOD"
+        fi
+
+        want_base="${want%%-*}"
+        if [[ -n "${BEST_IDX[$want_base]:-}" ]]; then
+            idx="${BEST_IDX[$want_base]}"
+            SELECTED_TAG="${REL_TAG[$idx]}"
+            SELECTED_ASSET="${REL_ASSET[$idx]}"
+            SELECTED_URL="${REL_URL[$idx]}"
+            SELECTED_DIGEST="${REL_DIGEST[$idx]}"
+            return 0
+        fi
+
+        for i in "${!REL_TAG[@]}"; do
+            if [[ "${REL_TAG[$i]#v}" == "$want" ]]; then
+                SELECTED_TAG="${REL_TAG[$i]}"
+                SELECTED_ASSET="${REL_ASSET[$i]}"
+                SELECTED_URL="${REL_URL[$i]}"
+                SELECTED_DIGEST="${REL_DIGEST[$i]}"
+                return 0
+            fi
+        done
+        die "version $WANT_VERSION is not available for $METHOD"
+    fi
+    if ((LATEST)); then
+        base="${ORDERED_BASES[0]}"
+        idx="${BEST_IDX[$base]}"
+    else
+        select_menu "choose a version" "${VERSION_LABELS[@]}"
+        base="${ORDERED_BASES[$SELECTED]}"
+        idx="${BEST_IDX[$base]}"
+    fi
+    SELECTED_TAG="${REL_TAG[$idx]}"
+    SELECTED_ASSET="${REL_ASSET[$idx]}"
+    SELECTED_URL="${REL_URL[$idx]}"
+    SELECTED_DIGEST="${REL_DIGEST[$idx]}"
+}
+
+marker_path() { printf '%s/install-state-%s' "$MARKER_DIR" "$METHOD"; }
+
+marker_matches() {
+    [[ -f "$MARKER" ]] || return 1
+    local tag asset digest method
+    tag=$(sed -n 's/^tag=//p' "$MARKER" | head -1)
+    asset=$(sed -n 's/^asset=//p' "$MARKER" | head -1)
+    digest=$(sed -n 's/^digest=//p' "$MARKER" | head -1)
+    method=$(sed -n 's/^method=//p' "$MARKER" | head -1)
+    [[ "$tag" == "$SELECTED_TAG" && "$asset" == "$SELECTED_ASSET" && "$method" == "$METHOD" ]] || return 1
+    [[ -z "$SELECTED_DIGEST" || "$digest" == "${SELECTED_DIGEST#sha256:}" ]] || return 1
+    # the flatpak layer is a global runtime extension, not an app extension:
+    # installing it for one app makes it available to every app. app_id in the
+    # marker is only informational, so do not require it to match here.
+    return 0
+}
+
+flatpak_layer_installed() {
+    command -v flatpak >/dev/null 2>&1 || return 1
+    flatpak info --user "runtime/$LAYER_ID/$FLATPAK_ARCH/$LAYER_BRANCH" >/dev/null 2>&1
+}
+
+# FX-Over-UI is only proven on the Roblox stacks. Seed the per-app config from
+# the install target, and fall back to a running game process for system installs.
+fx_over_ui_value() {
+    local value=false process
+    case "${APP_ID:-}" in
+        org.vinegarhq.Sober | net.buwryy.Roseline) value=true ;;
+    esac
+    if [[ "$value" == "false" ]] && command -v pgrep >/dev/null 2>&1; then
+        for process in rosemary Rosemary Roseline roseline sober Sober; do
+            if pgrep -x "$process" >/dev/null 2>&1; then
+                value=true
+                break
+            fi
+        done
+    fi
+    printf '%s\n' "$value"
+}
+
+seed_builtin_shaders() {
+    local dir="$SHADERS_DIR/VKIntox" base="" source file
+    if ((DRY_RUN)); then
+        say "dry run: would install the VKIntox built-in shaders"
+        return 0
+    fi
+    mkdir -p "$dir"
+    for source in "https://git.buwryy.net/VKIntox/VKIntoxEffects/raw/branch/main" \
+                  "https://raw.githubusercontent.com/VKIntox/VKIntoxEffects/main"; do
+        if curl -fsSL --retry 2 -o "$dir/IntoxCommon.fxh" "$source/IntoxCommon.fxh"; then
+            base="$source"
+            break
+        fi
+    done
+    [[ -n "$base" ]] || { warn "couldn't fetch the VKIntox built-in shaders"; return 0; }
+    for file in MSAA.fx ExponentialFog.fx IntoxMXAO.fx IntoxSSR.fx IntoxRimlight.fx IntoxDepthColorCorrection.fx; do
+        run_progress "fetching $file" curl -fsSL --retry 3 --retry-delay 1 -o "$dir/$file" "$base/$file"
+    done
+    ok "VKIntox built-in shaders installed"
+}
+
+ensure_mako_fg() {
+    [[ "$METHOD" == "flatpak" ]] && return 0
+    if [[ "$(uname -m)" != "x86_64" ]]; then
+        say "frame generation host is x86_64-only; skipping"
+        return 0
+    fi
+    local lib dir base="" tmp runner=() source file ref="${VKINTOX_FG_REF:-framegen}"
+    lib=$(ldconfig -p 2>/dev/null | awk '/libvkintox\.so/ && !f {print $NF; f=1}') || true
+    if [[ -z "$lib" ]]; then
+        lib=$(find /usr/lib /usr/lib64 /usr/local/lib -name libvkintox.so 2>/dev/null | head -1) || true
+    fi
+    [[ -n "$lib" ]] || return 0
+    dir="$(dirname "$lib")/mako-fg"
+    if [[ -x "$dir/mako-fg-host" && -s "$dir/model/weights.bin" ]]; then
+        return 0
+    fi
+    if ((DRY_RUN)); then
+        say "dry run: would seed the MAKO frame generation package into $dir"
+        return 0
+    fi
+    section "frame generation"
+    tmp="$TMP_DIR/mako-fg"
+    mkdir -p "$tmp/model"
+    for source in "https://git.buwryy.net/$REPO/raw/branch/$ref/src/framegen/mako-fg" \
+                  "https://raw.githubusercontent.com/$REPO/$ref/src/framegen/mako-fg"; do
+        if curl -fsSL --retry 2 -o "$tmp/mako-fg-host" "$source/mako-fg-host"; then
+            base="$source"
+            break
+        fi
+    done
+    [[ -n "$base" ]] || die "could not download the MAKO frame generation package"
+    for file in version.json model/weights.bin model/ops.spv model/transport.spv model/mixture.spv; do
+        run_progress "fetching MAKO $file" curl -fsSL --retry 3 --retry-delay 1 -o "$tmp/$file" "$base/$file"
+    done
+    ((EUID != 0)) && runner=(sudo)
+    "${runner[@]}" install -d "$dir/model"
+    "${runner[@]}" install -m 755 "$tmp/mako-fg-host" "$dir/mako-fg-host"
+    "${runner[@]}" install -m 644 "$tmp/version.json" "$dir/version.json"
+    for file in weights.bin ops.spv transport.spv mixture.spv; do
+        "${runner[@]}" install -m 644 "$tmp/model/$file" "$dir/model/$file"
+    done
+    ok "MAKO frame generation package installed"
+}
+
+seed_fx_over_ui() {
+    [[ -n "${APP_CONFIG:-}" ]] || return 0
+    local config="$APP_CONFIG/VKIntox.conf" value
+    value=$(fx_over_ui_value)
+    mkdir -p "$APP_CONFIG"
+    if [[ -f "$config" ]]; then
+        if grep -qE '^[[:space:]]*fxOverUi[[:space:]]*=' "$config"; then
+            sed -i -E "s|^[[:space:]]*fxOverUi[[:space:]]*=.*|fxOverUi = ${value}|" "$config"
+        else
+            printf '\nfxOverUi = %s\n' "$value" >> "$config"
+        fi
+    else
+        printf '# generated by the VKIntox installer; other settings use their defaults\nfxOverUi = %s\n' "$value" > "$config"
+    fi
+    ok "fx-over-ui: $value"
+}
+
+configure_roseline_env() {
+    [[ "$APP_ID" == "net.buwryy.Roseline" ]] || return 0
+
+    # Roseline launches Rosemary itself, so a flatpak override on the Roseline
+    # app does not reach the process that loads the layer. Put the variable in
+    # Roseline's Rosemary environment instead, and remove any old override.
+    flatpak override --user --unset-env=ENABLE_VKINTOX "$APP_ID" 2>/dev/null || true
+
+    local settings="$HOME/.var/app/$APP_ID/config/roseline/settings.toml"
+    if [[ ! -f "$settings" ]]; then
+        warn "Roseline settings not found at $settings"
+        say "launch Roseline once, then rerun setup to enable VKIntox"
+        return 0
+    fi
+    edit_roseline_env "$settings" enable || warn "couldn't update Roseline's settings.toml"
+    set_roblox_graphics "$HOME/.var/app/$APP_ID/data/roseline" manual
+}
+
+edit_roseline_env() {
+    local settings="$1" action="$2"
+    need_cmd python3
+    if python3 - "$settings" "$action" "${3:-}" <<'PY'
+import os
+import shutil
+import sys
+import tempfile
+import tomllib
+
+path, action, manifest_dir = sys.argv[1:]
+with open(path, "r", encoding="utf-8") as handle:
+    text = handle.read()
+
+try:
+    data = tomllib.loads(text)
+except Exception as exc:
+    print(f"invalid TOML: {exc}", file=sys.stderr)
+    raise SystemExit(1)
+
+environment = data.get("environment", {})
+if not isinstance(environment, dict) or environment.keys() - {"guest", "runner"}:
+    print("environment is not a table", file=sys.stderr)
+    raise SystemExit(1)
+
+guest = environment.get("guest", [])
+original_runner = environment.get("runner", [])
+runner = original_runner
+if (not isinstance(guest, list) or not isinstance(runner, list)
+        or any(not isinstance(entry, str) for entry in guest + runner)):
+    print("environment guest/runner is not an array", file=sys.stderr)
+    raise SystemExit(1)
+
+if manifest_dir:
+    key = "VK_ADD_IMPLICIT_LAYER_PATH="
+    paths = []
+    for entry in runner:
+        if entry.startswith(key):
+            paths = entry[len(key):].split(":")
+    paths = [item for item in paths if item and item != manifest_dir]
+    if action == "enable":
+        paths.insert(0, manifest_dir)
+    runner = [entry for entry in runner if entry != key[:-1] and not entry.startswith(key)]
+    if paths:
+        runner.append(key + ":".join(paths))
+
+runner = [entry for entry in runner if entry != "ENABLE_VKINTOX" and not entry.startswith("ENABLE_VKINTOX=")]
+runner = [entry for entry in runner if entry != "VKINTOX_ROSELINE" and not entry.startswith("VKINTOX_ROSELINE=")]
+if action == "enable":
+    runner.append("ENABLE_VKINTOX=1")
+    runner.append("VKINTOX_ROSELINE=1")
+
+if runner == original_runner:
+    raise SystemExit(0)
+
+def toml_string(value):
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") + '"'
+
+def toml_array(values):
+    return "[" + ", ".join(toml_string(str(value)) for value in values) + "]"
+
+section = "[environment]\n"
+section += f"guest = {toml_array(guest)}\n"
+section += f"runner = {toml_array(runner)}\n"
+
+lines = text.splitlines(keepends=True)
+start = None
+for index, line in enumerate(lines):
+    if line.split("#", 1)[0].strip() == "[environment]":
+        start = index
+        break
+
+if start is None:
+    if text and not text.endswith("\n"):
+        text += "\n"
+    text += "\n" + section
+else:
+    end = len(lines)
+    for index in range(start + 1, len(lines)):
+        stripped = lines[index].split("#", 1)[0].strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            end = index
+            break
+    text = "".join(lines[:start]) + section + "".join(lines[end:])
+
+try:
+    tomllib.loads(text)
+except Exception as exc:
+    print(f"edited TOML would be invalid: {exc}", file=sys.stderr)
+    raise SystemExit(1)
+
+shutil.copy2(path, path + ".vkintox.bak")
+directory = os.path.dirname(path) or "."
+fd, temporary = tempfile.mkstemp(prefix=".settings.", dir=directory, text=True)
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(text)
+    os.replace(temporary, path)
+except Exception:
+    try:
+        os.unlink(temporary)
+    except OSError:
+        pass
+    raise
+PY
+    then
+        ok "updated Roseline's Rosemary environment"
+    else
+        return 1
+    fi
+}
+
+# Roblox's Automatic graphics mode keeps changing its render resolution and
+# anti-aliasing during play, so effects visibly resize and blink. Under Roseline
+# switch it to Manual. A level the player picked themselves is left alone.
+ROBLOX_MANUAL_LEVEL=7
+
+roblox_running() {
+    pgrep -f 'ROSEMARY_PREFIX=|RobloxPlayer\.app|libexec/rosemary' >/dev/null 2>&1
+}
+
+# set_roblox_graphics <roseline data dir> manual|restore
+set_roblox_graphics() {
+    local data="$1" action="$2" file found=0
+    for file in "$data"/bottle/prefix/root/Users/*/Library/Roblox/GlobalBasicSettings_*.xml; do
+        [[ -f "$file" ]] || continue
+        found=1
+        if [[ "$action" == "restore" && ! -f "$file.bak-vkintox" ]]; then
+            continue
+        fi
+        # Roblox rewrites this file on exit, which would undo the change
+        if roblox_running; then
+            warn "Roblox is running; its graphics mode was not changed"
+            say "close Roblox, then rerun setup"
+            return 0
+        fi
+        need_cmd python3
+        python3 - "$file" "$action" "$ROBLOX_MANUAL_LEVEL" <<'PY' || warn "couldn't update Roblox's graphics mode"
+import os
+import re
+import shutil
+import sys
+import tempfile
+
+path, action, level = sys.argv[1:]
+names = (("token", "SavedQualityLevel"), ("int", "GraphicsQualityLevel"))
+with open(path, "rb") as handle:
+    text = handle.read()
+
+
+def pattern(tag, name):
+    return re.compile(rb'(<%s name="%s">)(\d+)(</%s>)' % (tag.encode(), name.encode(), tag.encode()))
+
+
+found = [pattern(*entry).search(text) for entry in names]
+if not all(found):
+    sys.exit("Roblox's graphics settings are not in the expected format")
+saved = found[0].group(2)
+
+if action == "manual":
+    if saved != b"0":
+        sys.exit(0)
+    value = level.encode()
+    shutil.copy2(path, path + ".bak-vkintox")
+    message = f"switched Roblox graphics from Automatic to Manual (level {level})"
+else:
+    if saved != level.encode():
+        os.unlink(path + ".bak-vkintox")
+        sys.exit(0)
+    value = b"0"
+    message = "restored Roblox graphics to Automatic"
+
+for entry in names:
+    text = pattern(*entry).sub(lambda match: match.group(1) + value + match.group(3), text, count=1)
+descriptor, temporary = tempfile.mkstemp(dir=os.path.dirname(path))
+with os.fdopen(descriptor, "wb") as output:
+    output.write(text)
+shutil.copymode(path, temporary)
+os.replace(temporary, path)
+if action == "restore":
+    os.unlink(path + ".bak-vkintox")
+print("  " + message)
+PY
+    done
+    if ((found == 0)) && [[ "$action" == "manual" && -d "$data" ]]; then
+        say "Roblox has no graphics settings yet: launch it once, close it, then rerun setup"
+    fi
+}
+
+roseline_data_dirs() {
+    printf '%s\n' "${XDG_DATA_HOME:-$HOME/.local/share}/roseline" \
+        "$HOME/.var/app/net.buwryy.Roseline/data/roseline"
+}
+
+detect_rosemary_guest() {
+    [[ "$(uname -m)" =~ ^(aarch64|arm64)$ ]] || die "--roseline targets the x86-64 runner on ARM64"
+    detect_system
+    [[ "$RPM_FLAVOR" == "fedora" ]] || die "--roseline currently supports the Fedora ARM64 muvm/FEX setup"
+    need_cmd rpm
+    need_cmd rpm2cpio
+    need_cmd cpio
+    need_cmd python3
+    need_cmd muvm
+    [[ -f "$ROSELINE_SETTINGS" ]] || die "initialize native Roseline and install a Rosemary runner first"
+
+    local runners="${XDG_DATA_HOME:-$HOME/.local/share}/roseline/runners"
+    python3 - "$ROSELINE_SETTINGS" "$runners" <<'PY' || die "couldn't select the x86-64 Rosemary runner"
+import pathlib
+import sys
+import tomllib
+
+settings_file, runners = map(pathlib.Path, sys.argv[1:])
+with settings_file.open("rb") as config:
+    settings = tomllib.load(config)
+if not settings.get("compatibility", {}).get("muvm", True):
+    sys.exit("Enable ARM64 compatibility in Roseline first.")
+
+def version_key(path):
+    tag = path.name.removeprefix("rosemary-").removesuffix("-official").lstrip("v")
+    return tuple(int(part) if part.isascii() and part.isdecimal() else 0 for part in tag.split("."))
+
+pinned = settings.get("runner")
+runner = runners / pinned if isinstance(pinned, str) and pathlib.Path(pinned).name == pinned else None
+if runner is None or not (runner / "bin/rosemary").is_file():
+    runner = max((path for path in runners.glob("rosemary-*-official")
+                  if (path / "bin/rosemary").is_file()), key=version_key, default=None)
+if runner is None:
+    sys.exit("Install a Rosemary runner in Roseline first.")
+
+with (runner / "Rosemary/bin/rosemary").open("rb") as binary:
+    header = binary.read(20)
+if header[:6] != b"\x7fELF\x02\x01" or header[18:20] != b"\x3e\x00":
+    sys.exit("The selected runner is not x86-64. Use the native installer for an ARM64 runner.")
+PY
+
+    PACKAGE_ARCH=x86_64
+    ASSET_GLOB='*.fc*.x86_64.rpm'
+}
+
+install_rosemary_guest() {
+    local staging="$TMP_DIR/rosemary" lib manifest file
+    [[ "$(rpm -qp --queryformat '%{ARCH}' "$ASSET_PATH")" == "x86_64" ]] ||
+        die "Rosemary needs an x86-64 RPM"
+    mkdir -p "$staging"
+    # Extract the guest payload without touching the host RPM database.
+    rpm2cpio "$ASSET_PATH" | (cd "$staging" &&
+        cpio -idm --quiet --no-absolute-filenames './usr/lib64/*' \
+            './usr/share/vulkan/implicit_layer.d/VKIntox.json') || die "couldn't extract the Rosemary layer"
+    lib="$staging/usr/lib64"
+    manifest="$staging/usr/share/vulkan/implicit_layer.d/VKIntox.json"
+    [[ -s "$lib/libvkintox.so" && -s "$manifest" ]] || die "missing layer files in $SELECTED_ASSET"
+
+    mkdir -p "$ROSEMARY_LAYER_DIR/implicit_layer.d"
+    jq -e '.layer.library_path = "../libvkintox.so"' "$manifest" >"$staging/VKIntox.json"
+    for file in "$lib"/libvkintox*.so; do
+        install -m 755 "$file" "$ROSEMARY_LAYER_DIR/${file##*/}.new"
+        mv -f -- "$ROSEMARY_LAYER_DIR/${file##*/}.new" "$ROSEMARY_LAYER_DIR/${file##*/}"
+    done
+    if [[ -d "$lib/mako-fg" ]]; then
+        cp -a -- "$lib/mako-fg" "$ROSEMARY_LAYER_DIR/"
+    fi
+    install -m 644 "$staging/VKIntox.json" "$ROSEMARY_LAYER_MANIFEST.new"
+    mv -f -- "$ROSEMARY_LAYER_MANIFEST.new" "$ROSEMARY_LAYER_MANIFEST"
+}
+
+installed_pkg_version() {
+    case "$SYSTEM_KIND" in
+        rpm) rpm -q --qf '%{VERSION}' vkintox 2>/dev/null ;;
+        deb) dpkg-query -W -f='${Version}' vkintox 2>/dev/null ;;
+        arch) pacman -Q vkintox 2>/dev/null | awk '{print $2}' ;;
+    esac
+}
+
+uninstall_flatpak() {
+    need_cmd flatpak
+    section "removing layer"
+    local installed
+    installed=$(flatpak list --user --runtime --columns=ref 2>/dev/null |
+        awk -F/ -v id="$LAYER_ID" '$1==id{print "runtime/" $0}')
+    if [[ -n "$installed" ]]; then
+        while read -r ref; do
+            [[ -n "$ref" ]] || continue
+            run_progress "uninstalling $ref" flatpak uninstall --user --noninteractive -y "$ref"
+        done <<<"$installed"
+    else
+        ok "layer is not installed"
+    fi
+    rm -f "$MARKER"
+    ok "removed the install marker"
+}
+
+uninstall_system() {
+    detect_system
+    local installed
+    installed=$(installed_pkg_version || true)
+    if [[ -z "$installed" ]]; then
+        ok "vkintox is not installed"
+        rm -f "$MARKER"
+        return 0
+    fi
+
+    section "sudo"
+    if ((EUID == 0)); then
+        ok "running as root; no sudo needed"
+    else
+        say "sudo is needed to remove the package"
+        sudo -v || die "sudo was not granted"
+        start_sudo
+        ok "sudo ready"
+    fi
+
+    case "$SYSTEM_KIND" in
+        rpm)
+            if [[ "$RPM_FLAVOR" == "suse" ]]; then
+                REMOVE_CMD=(zypper --non-interactive remove -y vkintox)
+            elif command -v dnf >/dev/null 2>&1; then
+                REMOVE_CMD=(dnf remove -y vkintox)
+            else
+                REMOVE_CMD=(yum remove -y vkintox)
+            fi
+            ;;
+        deb)
+            REMOVE_CMD=(env DEBIAN_FRONTEND=noninteractive apt-get remove -y vkintox)
+            ;;
+        arch)
+            REMOVE_CMD=(pacman -R --noconfirm vkintox)
+            ;;
+    esac
+    if ((EUID != 0)); then
+        REMOVE_CMD=(sudo "${REMOVE_CMD[@]}")
+    fi
+    section "remove"
+    run_progress "removing vkintox" "${REMOVE_CMD[@]}"
+    rm -f "$MARKER"
+    ok "removed the install marker"
+}
+
+run_uninstall() {
+    if [[ -z "$METHOD" ]]; then
+        select_menu "uninstall vkintox system-wide, or via flatpak?" "system-wide" "flatpak"
+        if ((SELECTED == 0)); then
+            METHOD=system
+        else
+            METHOD=flatpak
+        fi
+    fi
+
+    MARKER="$(marker_path)"
+
+    section "confirm"
+    if [[ "$METHOD" == "flatpak" ]]; then
+        printf "  remove: the flatpak layer\n"
+    elif [[ "$METHOD" == "roseline" ]]; then
+        printf "  remove: the x86-64 layer installed for Rosemary\n"
+    else
+        printf "  remove: the system-wide package\n"
+    fi
+    printf '  %bpress enter to confirm%b\n' "$DIM" "$NC"
+    confirm
+    ok "confirmed"
+
+    if ((DRY_RUN)); then
+        finish "dry run complete"
+        return 0
+    fi
+    if [[ "$METHOD" == "flatpak" ]]; then
+        uninstall_flatpak
+    elif [[ "$METHOD" == "roseline" ]]; then
+        if [[ -f "$ROSELINE_SETTINGS" ]]; then
+            edit_roseline_env "$ROSELINE_SETTINGS" disable "${ROSEMARY_LAYER_MANIFEST%/*}" ||
+                die "couldn't configure Roseline's Rosemary environment"
+        fi
+        rm -rf -- "$ROSEMARY_LAYER_DIR"
+        rm -f -- "$MARKER"
+    else
+        uninstall_system
+    fi
+    if [[ "$METHOD" == "system" && -f "$ROSELINE_SETTINGS" ]]; then
+        edit_roseline_env "$ROSELINE_SETTINGS" disable ||
+            warn "couldn't update Roseline's settings.toml"
+    fi
+    local flatpak_roseline="$HOME/.var/app/net.buwryy.Roseline/config/roseline/settings.toml"
+    if [[ "$METHOD" == "flatpak" && "$APP_ID" == "net.buwryy.Roseline" && -f "$flatpak_roseline" ]]; then
+        edit_roseline_env "$flatpak_roseline" disable ||
+            warn "couldn't update Roseline's settings.toml"
+    fi
+    local data
+    while read -r data; do
+        set_roblox_graphics "$data" restore
+    done < <(roseline_data_dirs)
+
+    finish "uninstalled"
+    say "config and shader presets were kept"
+}
+
+write_marker() {
+    mkdir -p "$MARKER_DIR"
+    {
+        printf 'tag=%s\n' "$SELECTED_TAG"
+        printf 'asset=%s\n' "$SELECTED_ASSET"
+        printf 'digest=%s\n' "${SELECTED_DIGEST#sha256:}"
+        printf 'method=%s\n' "$METHOD"
+        printf 'app_id=%s\n' "$APP_ID"
+    } >"$MARKER"
+}
+
+validate_asset() {
+    case "$SYSTEM_KIND" in
+        rpm)
+            command -v rpm >/dev/null 2>&1 || return 0
+            rpm -qp "$ASSET_PATH" >/dev/null 2>&1 || die "the downloaded file is not a valid RPM"
+            ;;
+        deb)
+            command -v dpkg-deb >/dev/null 2>&1 || return 0
+            dpkg-deb --info "$ASSET_PATH" >/dev/null 2>&1 || die "the downloaded file is not a valid deb"
+            ;;
+        *) ;;
+    esac
+}
+
+google_font_url() {
+    local family="$1" spec="${2:-}" css
+    css=$(curl -fsSL -A "Mozilla/4.0" \
+        "https://fonts.googleapis.com/css2?family=${family}${spec:+:$spec}" 2>/dev/null) || css=""
+    printf '%s\n' "$css" | grep -om1 'https://[^)]*\.ttf' || true
+}
+
+repo_font_url() {
+    curl -fsSL "${AUTH_ARGS[@]}" \
+        "https://api.github.com/repos/google/fonts/contents/ofl/$1" 2>/dev/null |
+        jq -r '[.[]? | select(.name | test("\\.ttf$"))] | .[0].download_url // empty' 2>/dev/null || true
+}
+
+is_font_file() {
+    local magic
+    magic=$(head -c 4 "$1" 2>/dev/null | od -An -tx1 | tr -d ' \n')
+    case "$magic" in
+        00010000 | 4f54544f | 74727565) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+font_installed() {
+    [[ -s "$APP_CONFIG/font/$1" ]] && is_font_file "$APP_CONFIG/font/$1"
+}
+
+seed_google_font() {
+    local dest="$1"
+    shift
+    local url
+    for url in "$@"; do
+        [[ -n "$url" ]] || continue
+        if curl -fsSL "$url" -o "$APP_CONFIG/font/$dest" 2>/dev/null &&
+            [[ -s "$APP_CONFIG/font/$dest" ]] && is_font_file "$APP_CONFIG/font/$dest"; then
+            return 0
+        fi
+        rm -f "$APP_CONFIG/font/$dest"
+    done
+    warn "couldn't fetch $dest; leaving the overlay's fallback in place"
+    return 1
+}
+
+seed_google_license() {
+    local dir="$1" dest="$2"
+    [[ -s "$APP_CONFIG/font/$dest" ]] && return 0
+    curl -fsSL "https://raw.githubusercontent.com/google/fonts/main/ofl/$dir/OFL.txt" \
+        -o "$APP_CONFIG/font/$dest" 2>/dev/null || rm -f "$APP_CONFIG/font/$dest"
+    return 0
+}
+
+seed_fonts() {
+    font_installed RobotoFlex.ttf || seed_google_font RobotoFlex.ttf "$(repo_font_url robotoflex)" || true
+    font_installed GoogleSansFlex.ttf || seed_google_font GoogleSansFlex.ttf "$(repo_font_url googlesansflex)" \
+        "$(google_font_url "Google+Sans+Flex")" || true
+    font_installed MaterialSymbolsRounded.ttf || seed_google_font MaterialSymbolsRounded.ttf "$(google_font_url "Material+Symbols+Rounded" "wght@400")" || true
+    font_installed MaterialSymbolsRoundedBold.ttf ||
+        seed_google_font MaterialSymbolsRoundedBold.ttf \
+            "$(google_font_url "Material+Symbols+Rounded" "wght@700")" \
+            "$(google_font_url "Material+Symbols+Rounded" "wght@400")" || true
+    [[ -s "$APP_CONFIG/font/MaterialSymbolsRoundedBold.ttf" ]] ||
+        cp "$APP_CONFIG/font/MaterialSymbolsRounded.ttf" "$APP_CONFIG/font/MaterialSymbolsRoundedBold.ttf" 2>/dev/null || true
+    seed_google_license robotoflex LICENSE-SIL-OFL-1.1.txt
+    seed_google_license materialsymbolsrounded LICENSE-Apache-2.0.txt
+    if [[ -s "$APP_CONFIG/font/RobotoFlex.ttf" ]]; then
+        cp "$APP_CONFIG/font/RobotoFlex.ttf" "$APP_CONFIG/font/font.ttf"
+    fi
+}
+
+effects_current() {
+    [[ -f "$EFFECTS_MARKER" && -f "$TMP_DIR/EffectPackages.ini" ]] || return 1
+    [[ "$(cat "$EFFECTS_MARKER")" == "$(sha256sum "$TMP_DIR/EffectPackages.ini" | cut -d' ' -f1)" ]]
+}
+
+install_effects() {
+    local effects_hash
+    effects_hash=$(sha256sum "$TMP_DIR/EffectPackages.ini" | cut -d' ' -f1)
+    say "downloading + extracting packages"
+    rm -rf "$SHADERS_DIR" "$TEXTURES_DIR"
+    mkdir -p "$SHADERS_DIR" "$TEXTURES_DIR"
+    rm -rf "$RESHADE_DIR/packages"
+    python3 - "$TMP_DIR" "$SHADERS_DIR" "$TEXTURES_DIR" "$TMP_DIR/EffectPackages.ini" <<'PYEOF'
+import configparser, os, sys, shutil, urllib.request, zipfile
+
+work_dir, shaders_dir, textures_dir, ini_file = sys.argv[1:5]
+with open(ini_file, "r", encoding="utf-8-sig") as f:
+    cfg = configparser.ConfigParser(strict=False)
+    cfg.read_string(f.read())
+
+failed = []
+ok = 0
+for section in cfg.sections():
+    pkg = cfg[section]
+    name = pkg.get("PackageName", section)
+    url = pkg.get("DownloadUrl")
+    if not url:
+        continue
+
+    def package_dir(configured, root, fallback):
+        path = (configured or "").replace("\\", "/")
+        marker = "reshade-shaders/" + root
+        sub = path.split(marker, 1)[1].strip("/") if marker in path else ""
+        sub = sub or fallback
+        sub = "".join(c if (c.isalnum() or c in "-_.") else "_" for c in sub).strip("._")
+        return sub or "package"
+
+    fallback_dir = (pkg.get("PackageName", section).split() or [section])[0]
+    sub_shader = package_dir(pkg.get("InstallPath"), "Shaders", fallback_dir)
+    sub_tex = package_dir(pkg.get("TextureInstallPath"), "Textures", sub_shader)
+    tgt_shaders = os.path.join(shaders_dir, sub_shader)
+    tgt_textures = os.path.join(textures_dir, sub_tex)
+    os.makedirs(tgt_shaders, exist_ok=True)
+    os.makedirs(tgt_textures, exist_ok=True)
+    effect_files = {f.strip() for f in pkg.get("EffectFiles", "").split(",") if f.strip()}
+    deny_files = {f.strip() for f in pkg.get("DenyEffectFiles", "").split(",") if f.strip()}
+    zip_path = os.path.join(work_dir, f"{section}.zip")
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "VKIntox-setup"})
+        with urllib.request.urlopen(req) as response, open(zip_path, "wb") as out:
+            shutil.copyfileobj(response, out)
+        extract_dir = os.path.join(work_dir, section)
+        with zipfile.ZipFile(zip_path) as archive:
+            archive.extractall(extract_dir)
+    except Exception as exc:
+        failed.append(f"{name} ({exc})")
+        continue
+    shader_count = texture_count = 0
+    for root, _, files in os.walk(extract_dir):
+        for filename in files:
+            if filename in deny_files:
+                continue
+            source = os.path.join(root, filename)
+            if filename.endswith((".fx", ".fxh")):
+                if filename.endswith(".fx") and effect_files and filename not in effect_files:
+                    continue
+                shutil.copy2(source, tgt_shaders)
+                shader_count += 1
+            elif filename.lower().endswith((".png", ".jpg", ".jpeg", ".dds", ".tga", ".bmp")):
+                shutil.copy2(source, tgt_textures)
+                texture_count += 1
+    if shader_count + texture_count == 0:
+        failed.append(f"{name} (no matching files)")
+    else:
+        ok += 1
+        print(f"  ✓ {name}: {shader_count} shader(s), {texture_count} texture(s)")
+
+print(f"\n  {ok} package(s) installed")
+if failed:
+    print("  Packages with problems:")
+    for problem in failed:
+        print(f"    - {problem}")
+    raise SystemExit(1)
+PYEOF
+    printf '%s\n' "$effects_hash" >"$EFFECTS_MARKER"
+}
+
+TMP_DIR=$(mktemp -d)
+save_tty
+
+if ((UNINSTALL)); then
+    run_uninstall
+    exit 0
+fi
+
+need_cmd curl
+need_cmd jq
+need_cmd uname
+need_cmd sed
+need_cmd sort
+need_cmd tr
+need_cmd grep
+need_cmd awk
+need_cmd mktemp
+
+AUTH_ARGS=()
+if [[ -n "${GITHUB_TOKEN:-${GH_TOKEN:-}}" ]]; then
+    AUTH_ARGS=(-H "Authorization: Bearer ${GITHUB_TOKEN:-$GH_TOKEN}")
+fi
+
+section "vkintox setup"
+say "vulkan post-processing layer with an in-game overlay"
+
+if [[ -z "$METHOD" ]]; then
+    methods=(system flatpak)
+    method_labels=("system-wide" "flatpak")
+    if [[ "$(uname -m)" =~ ^(aarch64|arm64)$ && -f "$ROSELINE_SETTINGS" ]] &&
+        command -v muvm >/dev/null; then
+        methods+=(roseline)
+        method_labels+=("Roseline (x86-64 Rosemary via muvm/FEX)")
+    fi
+    select_menu "where should vkintox be installed?" "${method_labels[@]}"
+    METHOD="${methods[$SELECTED]}"
+fi
+
+if [[ "$METHOD" == "system" ]]; then
+    detect_system
+elif [[ "$METHOD" == "roseline" ]]; then
+    detect_rosemary_guest
+else
+    select_flatpak_app
+    app_ref="$(flatpak info --show-ref "$APP_ID")" || die "couldn't read the installed ref for $APP_ID"
+    IFS=/ read -r ref_kind ref_id FLATPAK_ARCH ref_branch <<<"$app_ref"
+    [[ "$ref_kind" == "app" && "$ref_id" == "$APP_ID" ]] || die "invalid Flatpak ref for $APP_ID"
+    case "$FLATPAK_ARCH" in
+        x86_64 | aarch64 | arm) ASSET_GLOB="*-$FLATPAK_ARCH.flatpak" ;;
+        *) die "no vkintox flatpak is published for $FLATPAK_ARCH" ;;
+    esac
+    if [[ "$APP_ID" == "net.buwryy.Roseline" && "$FLATPAK_ARCH" == "aarch64" ]]; then
+        say "Roseline Flatpak needs a native ARM64 Rosemary runner. For x86-64 Rosemary use native Roseline and --roseline."
+    fi
+fi
+MARKER="$(marker_path)"
+
+fetch_releases
+load_releases
+choose_releases
+build_versions
+choose_version
+
+SKIP_LAYER=0
+if ((FORCE == 0)) && marker_matches; then
+    if [[ "$METHOD" == "flatpak" ]]; then
+        flatpak_layer_installed && SKIP_LAYER=1
+    elif [[ "$METHOD" == "roseline" ]]; then
+        if [[ -s "$ROSEMARY_LAYER_MANIFEST" && -s "$ROSEMARY_LAYER_DIR/libvkintox.so" ]]; then
+            SKIP_LAYER=1
+        fi
+    else
+        # the marker alone is not proof: the package can vanish from the
+        # system while the marker file survives, so require the package to
+        # actually be installed before skipping the layer
+        [[ -n "$(installed_pkg_version || true)" ]] && SKIP_LAYER=1
+    fi
+fi
+if ((SKIP_LAYER == 0)) && ((FORCE == 0)) && [[ "$METHOD" == "system" ]]; then
+    installed_version=$(installed_pkg_version || true)
+    if [[ -n "$installed_version" && "${installed_version%%-*}" == "${SELECTED_TAG#v}" ]]; then
+        SKIP_LAYER=1
+    fi
+fi
+
+section "confirm"
+printf "  version: %s\n" "$SELECTED_TAG"
+printf "  package: %s\n" "$SELECTED_ASSET"
+if ((SKIP_LAYER)); then
+    printf "  layer: already installed\n"
+fi
+if [[ "$METHOD" == "flatpak" ]]; then
+    printf "  app: %s (%s)\n" "$APP_ID" "$FLATPAK_ARCH"
+elif [[ "$METHOD" == "roseline" ]]; then
+    printf "  app: native Roseline with x86-64 Rosemary via muvm/FEX\n"
+fi
+printf '  %bpress enter to confirm%b\n' "$DIM" "$NC"
+confirm
+ok "confirmed"
+
+ASSET_PATH="$TMP_DIR/$SELECTED_ASSET"
+
+if ((SKIP_LAYER)); then
+    ok "layer is already installed from $SELECTED_TAG"
+    if ((DRY_RUN == 0)); then write_marker; fi
+else
+    if [[ "$METHOD" == "system" ]]; then
+        section "sudo"
+        if ((DRY_RUN)); then
+            say "dry run: sudo would be requested"
+        elif ((EUID == 0)); then
+            ok "running as root; no sudo needed"
+        else
+            say "sudo is needed to install the package"
+            sudo -v || die "sudo was not granted"
+            start_sudo
+            ok "sudo ready"
+        fi
+    else
+        section "permissions"
+        say "installing into your user account; no sudo needed"
+        ok "ready"
+    fi
+
+    if ((DRY_RUN)); then
+        say "dry run: would download $SELECTED_URL"
+    else
+        section "download"
+        run_progress "downloading $SELECTED_ASSET" curl -fL --retry 3 --retry-delay 1 \
+            -o "$ASSET_PATH" "$SELECTED_URL"
+        [[ -s "$ASSET_PATH" ]] || die "the downloaded package is empty"
+        if [[ -n "$SELECTED_DIGEST" ]]; then
+            actual=$(sha256sum "$ASSET_PATH" | cut -d' ' -f1)
+            [[ "$actual" == "${SELECTED_DIGEST#sha256:}" ]] || die "checksum mismatch for $SELECTED_ASSET"
+        fi
+        validate_asset
+    fi
+
+    if [[ "$METHOD" == "system" ]]; then
+        case "$SYSTEM_KIND" in
+            rpm)
+                if [[ "$RPM_FLAVOR" == "suse" ]]; then
+                    INSTALL_CMD=(zypper --non-interactive --no-gpg-checks install "$ASSET_PATH")
+                elif command -v dnf >/dev/null 2>&1; then
+                    INSTALL_CMD=(dnf install -y --nogpgcheck "$ASSET_PATH")
+                else
+                    INSTALL_CMD=(yum install -y --nogpgcheck "$ASSET_PATH")
+                fi
+                ;;
+            deb)
+                INSTALL_CMD=(env DEBIAN_FRONTEND=noninteractive apt-get install -y "$ASSET_PATH")
+                ;;
+            arch)
+                # framegen builds before 0.3.0 fetched the MAKO package beside
+                # the layer outside pacman; the package owns those paths now.
+                # The portal module is newer than the 0.2.x package and can be
+                # left behind by a manual/source install, so claim it too.
+                INSTALL_CMD=(pacman -U --noconfirm --overwrite '/usr/lib/mako-fg/*' \
+                    --overwrite '/usr/lib/libvkintox_portal.so' "$ASSET_PATH")
+                ;;
+        esac
+        if ((EUID != 0)); then
+            INSTALL_CMD=(sudo "${INSTALL_CMD[@]}")
+        fi
+        if ((DRY_RUN)); then
+            say "dry run: would install with: ${INSTALL_CMD[*]}"
+        else
+            section "install"
+            run_progress "installing vkintox $SELECTED_TAG" "${INSTALL_CMD[@]}"
+            ok "installed"
+        fi
+    elif [[ "$METHOD" == "roseline" ]]; then
+        if ((DRY_RUN)); then
+            say "dry run: would extract the x86-64 layer into $ROSEMARY_LAYER_DIR"
+        else
+            section "install"
+            install_rosemary_guest
+            ok "installed x86-64 layer for Rosemary"
+        fi
+    else
+        FLATPAK_CMD=(flatpak install --user --noninteractive -y --reinstall "$ASSET_PATH")
+        if ((DRY_RUN)); then
+            say "dry run: would install with: ${FLATPAK_CMD[*]}"
+        else
+            section "install"
+            run_progress "installing vkintox $SELECTED_TAG" "${FLATPAK_CMD[@]}"
+            ok "installed"
+        fi
+    fi
+    if ((DRY_RUN == 0)); then
+        if [[ "$METHOD" == "system" ]]; then ensure_mako_fg; fi
+        write_marker
+    fi
+fi
+
+if ((DRY_RUN)); then
+    finish "dry run complete"
+    say "nothing was installed"
+    exit 0
+fi
+
+if [[ "$METHOD" == "roseline" ]]; then
+    edit_roseline_env "$ROSELINE_SETTINGS" enable "${ROSEMARY_LAYER_MANIFEST%/*}" ||
+        die "couldn't configure Roseline's Rosemary environment"
+elif [[ "$METHOD" == "system" && -f "$ROSELINE_SETTINGS" ]]; then
+    edit_roseline_env "$ROSELINE_SETTINGS" enable ||
+        warn "couldn't configure Roseline's Rosemary environment"
+fi
+# native Roseline, whether the layer went in for the guest or system-wide
+if [[ "$METHOD" == "roseline" || ( "$METHOD" == "system" && -f "$ROSELINE_SETTINGS" ) ]]; then
+    set_roblox_graphics "${XDG_DATA_HOME:-$HOME/.local/share}/roseline" manual
+fi
+
+# the layer is a global extension, so a matching marker means we skipped the
+# install above; the per-app configuration still has to be applied.
+if [[ "$METHOD" == "flatpak" ]] && ((DRY_RUN == 0)); then
+    if [[ "$APP_ID" == "net.buwryy.Roseline" ]]; then
+        configure_roseline_env
+    elif ! flatpak override --user "$APP_ID" --env=ENABLE_VKINTOX=1 2>/dev/null; then
+        warn "couldn't set ENABLE_VKINTOX for $APP_ID"
+    fi
+    if [[ "$APP_ID" == "io.github.microlift.butter" ]]; then
+        flatpak override --user "$APP_ID" --env=GSK_RENDERER=gl 2>/dev/null || true
+    fi
+fi
+
+if [[ "$METHOD" == "flatpak" ]]; then
+    require_flatpak_app_id "$APP_ID"
+    flatpak_app_installed "$APP_ID" ||
+        die "flatpak app $APP_ID is no longer installed"
+    APP_CONFIG="$HOME/.var/app/$APP_ID/config/VKIntox"
+else
+    APP_CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/VKIntox"
+fi
+RESHADE_DIR="$APP_CONFIG/reshade"
+SHADERS_DIR="$RESHADE_DIR/Shaders"
+TEXTURES_DIR="$RESHADE_DIR/Textures"
+EFFECTS_MARKER="$RESHADE_DIR/.vkintox_effects_hash"
+
+section "config dirs"
+mkdir -p "$SHADERS_DIR" "$TEXTURES_DIR" "$APP_CONFIG/font"
+curl -fsSL "https://git.buwryy.net/$REPO/raw/branch/main/VERSION" -o "$APP_CONFIG/version" 2>/dev/null || true
+seed_fonts
+ok "created config dirs"
+seed_fx_over_ui
+
+section "reshade effects"
+curl -fsSL "$EFFECT_PACKAGES_URL" -o "$TMP_DIR/EffectPackages.ini" 2>/dev/null || true
+if [[ ! -s "$TMP_DIR/EffectPackages.ini" ]]; then
+    warn "couldn't fetch EffectPackages.ini; skipping effects"
+    WANT_EFFECTS=no
+elif effects_current; then
+    ok "effects up to date"
+    WANT_EFFECTS=no
+fi
+
+if [[ -z "$WANT_EFFECTS" ]]; then
+    if [[ -t 0 || -r /dev/tty ]]; then
+        select_menu "fetch ReShade effects and textures?" "yes" "no"
+        if ((SELECTED == 0)); then WANT_EFFECTS=yes; else WANT_EFFECTS=no; fi
+    else
+        WANT_EFFECTS=yes
+    fi
+fi
+
+if [[ "$WANT_EFFECTS" == "yes" ]]; then
+    if effects_current; then
+        ok "effects up to date"
+    elif ((DRY_RUN)); then
+        say "dry run: would download ReShade effects and textures"
+    else
+        need_cmd python3
+        install_effects
+        ok "effects installed"
+    fi
+else
+    say "skipping ReShade effects and textures"
+fi
+seed_builtin_shaders
+
+if ((DRY_RUN)); then
+    finish "dry run complete"
+    say "nothing was installed"
+else
+    finish "vkintox is installed"
+    if [[ "$METHOD" == "flatpak" ]]; then
+        say "launch it with: flatpak run $APP_ID"
+    elif [[ "$METHOD" == "roseline" ]]; then
+        say "launch Roblox through native Roseline"
+    else
+        say "enable it with: ENABLE_VKINTOX=1 <game>"
+    fi
+fi

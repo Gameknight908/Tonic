@@ -1,0 +1,11 @@
+# New code for the Windows port. See ../PLAN.md.
+[workspace]
+resolver = "2"
+members = ["gs-patch", "macscan", "probe", "tonic-host", "tonic-load"]
+
+[workspace.package]
+edition = "2024"
+license = "GPL-3.0-or-later"
+
+[profile.release]
+debug = 1

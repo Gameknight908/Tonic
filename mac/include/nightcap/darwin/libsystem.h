@@ -1,0 +1,86 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+#include <signal.h>
+#include <sys/socket.h>
+
+#include <filesystem>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "nightcap/loader/host_library.h"
+#include "nightcap/loader/linker.h"
+
+namespace nightcap::darwin {
+
+inline constexpr std::string_view kLibSystemInstallName = "/usr/lib/libSystem.B.dylib";
+
+// Nightcap's libSystem: what Mach-O code imports from it, with Darwin's ABI.
+// Where Darwin and glibc differ (errno numbers, struct layouts, flag values)
+// the functions translate; elsewhere they are the host's own.
+loader::HostLibrary make_libsystem();
+
+// Gives the calling host thread Darwin's per-thread state: GS points at a
+// TSD block whose slot 0 is pthread_self(). Call it on every thread before
+// it runs Mach-O code; threads from Darwin pthread_create attach themselves.
+void attach_thread();
+
+// Tells libSystem which images are loaded, main executable first, for
+// _NSGetExecutablePath, _dyld_image_count and the process's own sysctl
+// entries. Call it with Linker::images() after load_executable, before
+// Mach-O code runs.
+void set_loaded_images(std::span<const loader::ImageInfo> images);
+
+// Lets dlopen, dlsym and dladdr search what the linker loaded. The Linker
+// must outlive Mach-O code; pass nullptr to detach.
+void set_linker(const loader::Linker* linker);
+
+// Reads of files under `guest_dir` come from the same place under `host_dir`
+// where it has the file: how the asset overlay sits over the client's own.
+// Writes, listings and other paths are left alone. Set before Mach-O code runs.
+void overlay_directory(const std::filesystem::path& guest_dir, const std::filesystem::path& host_dir);
+// Reads of `guest_file` come from `host_file`, whether the first exists or not.
+void overlay_file(const std::filesystem::path& guest_file, const std::filesystem::path& host_file);
+bool overlay_replaces(const std::filesystem::path& guest_file);
+
+using DatagramObserver = void (*)(bool outgoing, const sockaddr* peer, socklen_t peer_length, ssize_t bytes);
+void set_datagram_observer(DatagramObserver observer);
+
+// While set, IPv4 and IPv6 sockets, loopback included, can't connect, bind or send (EPERM), names resolve
+// only as literal addresses, and URL loads fail as offline, as in a macOS sandbox without network. Local
+// sockets still work.
+void set_network_denied(bool denied);
+bool network_denied();
+
+void chain_host_handler(int host_signal);
+
+// For a host signal handler. A kernel-signalled fault goes to the Mach exception ports first: true when
+// a handler took it and the thread resumes from context. raise_mach_crash tells the EXC_CRASH handler
+// the process is about to die of host_signal.
+bool raise_mach_exception(int host_signal, siginfo_t* info, void* context);
+void raise_mach_crash(int host_signal, siginfo_t* info, void* context);
+
+using ExitObserver = void (*)(int status);
+void set_exit_observer(ExitObserver observer);
+
+void set_spawn_runner(std::vector<std::string> command);
+// Joins this process to the session's Mach messaging: the top process hosts it, a child links to it.
+void set_mach_session(const std::filesystem::path& instance_dir, bool child);
+
+struct SpawnRequest {
+    std::string program;
+    std::vector<std::string> arguments;
+    std::vector<std::string> environment;
+    std::string directory;
+    bool search_path = false;
+    int input_fd = -1, output_fd = -1, error_fd = -1;
+};
+
+// Starts a host process, wrapping Mach-O programs in the runner; returns an errno.
+int spawn_process(const SpawnRequest& request, pid_t* pid);
+
+}

@@ -1,0 +1,80 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+#include "window/mouse_grab.h"
+
+struct SDL_Cursor;
+struct SDL_Window;
+
+namespace nightcap::window {
+
+class SdlCursorCache final {
+public:
+    static constexpr std::size_t kCustomLimit = 16;
+
+    SdlCursorCache() = default;
+    ~SdlCursorCache();
+    SdlCursorCache(const SdlCursorCache&) = delete;
+    SdlCursorCache& operator=(const SdlCursorCache&) = delete;
+
+    SDL_Cursor* Resolve(CursorShape shape, const CursorImagePtr& image);
+    std::size_t custom_count() const { return custom_.size(); }
+
+private:
+    struct Custom {
+        CursorImagePtr image;
+        std::uint64_t digest = 0;
+        SDL_Cursor* cursor = nullptr;
+    };
+
+    SDL_Cursor* System(CursorShape shape);
+    SDL_Cursor* Build(const CursorImagePtr& image);
+
+    std::array<SDL_Cursor*, 3> system_{};
+    std::vector<Custom> custom_;
+    SDL_Cursor* in_use_ = nullptr;
+};
+
+class SdlMouse final : public MouseDevice {
+public:
+    SdlMouse(SDL_Window* window, bool wayland, bool xwayland = false)
+        : window_(window), wayland_(wayland), xwayland_(xwayland) {}
+
+    bool Apply(const MouseOrder& order) override;
+    MouseSense Sense() override;
+    bool Hold(WindowPoint at) override;
+
+private:
+    // KWin lifts a pointer lock with the window's pending commit but applies a warp at once, so a centre warp
+    // right after an unlock can land on the old lock and be dropped. On Wayland a centre lock waits this long
+    // after an unlock, warping on every pass, before it locks again.
+    static constexpr std::uint64_t kUnlockLandNs = 100'000'000;
+    // Longest wait for the GPU before that lock; past it the lock goes ahead anyway. Covers three frames at 20 fps.
+    static constexpr std::uint64_t kSettleNs = 150'000'000;
+
+    WindowSize Size();
+    bool ApplyMode(const MouseOrder& order);
+    void ApplyCursor(const MouseOrder& order);
+    bool Unlocking() const;
+    bool Land(WindowPoint at);
+
+    SDL_Window* window_;
+    bool wayland_;
+    bool xwayland_;
+    bool relative_ = false;
+    bool centered_ = false;
+    // Relative mode wanted but held off until Land() takes it, at the next Hold() once the last unlock has landed.
+    bool landing_ = false;
+    std::uint64_t unlocked_ns_ = 0;
+    SDL_Cursor* shown_ = nullptr;
+    SdlCursorCache cursors_;
+};
+
+}

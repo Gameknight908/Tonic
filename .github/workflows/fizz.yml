@@ -1,0 +1,89 @@
+# The depth shader add-on: built for Windows and published beside Tonic.exe, so
+# that installed copies of it update themselves. It runs by hand, for
+# upstream-fizz.yml (which gives the branch to build: that branch moves onto main only
+# if it builds here), and, once the repository is public, when the add-on changes.
+name: fizz
+
+on:
+  push:
+    branches: [main]
+    paths: ["fizz/**", ".github/workflows/fizz.yml"]
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fizz-${{ github.ref }}-${{ inputs.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.event_name != 'push' || !github.event.repository.private
+    runs-on: windows-2025
+    timeout-minutes: 45
+    outputs:
+      build: ${{ steps.stamp.outputs.build }}
+    steps:
+      - name: Keep Unix line endings
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - name: Number the build
+        id: stamp
+        shell: bash
+        run: echo "build=$(date +%s)" >> "$GITHUB_OUTPUT"
+      - name: Get ImGui, ReShade and the built-in effects
+        run: git submodule update --init fizz/src/vendor/imgui fizz/src/vendor/reshade fizz/assets/builtInShaders
+      # Fails too if the menu's look no longer fits ImGui (widgets.patch).
+      - name: Build the add-on
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
+          set "PATH=%VSINSTALLDIR%VC\Tools\Llvm\x64\bin;C:\Program Files\LLVM\bin;%PATH%"
+          powershell -NoProfile -ExecutionPolicy Bypass -File fizz\src\windows\build.ps1 -Package "%GITHUB_WORKSPACE%\out" || exit /b 1
+          cd out && 7z a -tzip ..\TonicShaders.zip . > nul
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TonicShaders
+          path: TonicShaders.zip
+          retention-days: 14
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          fetch-depth: 0
+      # A plain push: it is refused, and nothing is published, if main has moved
+      # on since the branch was made.
+      - name: Keep what built
+        if: inputs.ref != ''
+        run: git push origin HEAD:main
+      - uses: actions/download-artifact@v4
+        with:
+          name: TonicShaders
+      # The zip first: until shaders.txt matches it, no copy updates to it.
+      - name: Publish beside Tonic.exe
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD: ${{ needs.build.outputs.build }}
+        run: |
+          echo "$BUILD $(sha256sum TonicShaders.zip | cut -d' ' -f1)" > shaders.txt
+          if ! gh release view test-build > /dev/null 2>&1; then
+            gh release create test-build --prerelease --target "$(git rev-parse HEAD)" \
+              --title "Tonic test build" \
+              --notes "Downloads Roblox once, then starts it. Early test build."
+          fi
+          gh release upload test-build TonicShaders.zip --clobber
+          gh release upload test-build shaders.txt --clobber

@@ -1,0 +1,36 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "launch_flags.h"
+
+#include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
+
+namespace nightcap::run {
+namespace {
+
+nlohmann::json With(const nlohmann::json& user) { return nlohmann::json::parse(AddLaunchFlags(user.dump())); }
+
+// Left to itself the client picks up to 4x.
+TEST(LaunchFlagsTest, TurnsMsaaOff) { EXPECT_EQ(With(nlohmann::json::object()).at("FIntDebugForceMSAASamples"), "1"); }
+
+TEST(LaunchFlagsTest, KeepsTheUsersOwnValues) {
+    const nlohmann::json flags = With({{"FIntDebugForceMSAASamples", "4"}, {"FIntOther", "3"}});
+    EXPECT_EQ(flags.at("FIntDebugForceMSAASamples"), "4");
+    EXPECT_EQ(flags.at("FIntOther"), "3");
+}
+
+// Only flags on the client's own allowlist: nothing past it is ever forced.
+TEST(LaunchFlagsTest, AddsOnlyFlagsTheClientAppliesOnItsOwn) {
+    const nlohmann::json flags = With(nlohmann::json::object());
+    EXPECT_EQ(flags.size(), 1u);
+    EXPECT_FALSE(flags.contains("FStringDebugAppUpdateStatus"));
+    EXPECT_FALSE(flags.contains("DFStringDebugAppUpdateStatus"));
+    EXPECT_FALSE(flags.contains("DFIntBatchThumbnailMaxReqests"));
+    EXPECT_FALSE(flags.contains("DFIntBatchThumbnailJobRunsPerSecond"));
+}
+
+TEST(LaunchFlagsTest, LeavesAnythingButAnObjectAlone) { EXPECT_EQ(AddLaunchFlags("not json"), "not json"); }
+
+}  // namespace
+}  // namespace nightcap::run

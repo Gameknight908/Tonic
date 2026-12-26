@@ -1,0 +1,203 @@
+# Changing FastFlags
+
+<!-- description: Set Roblox FastFlags in Cordial, see which layer wins, and find the flags and keys Cordial itself reads. -->
+<!-- icon: flag -->
+
+FastFlags are Roblox's internal tuning switches. Cordial lets you override any of them, per profile, from a file or from **Settings → FastFlags**.
+
+## Set a flag
+
+<!-- steps -->
+
+### Open the editor
+
+**Settings → FastFlags** is a text editor for your profile's `flags.json`. Paste a list, or type one, and press **Apply**.
+
+### Write a flat object
+
+```json
+{
+  "FFlagDebugDisplayFPS": false,
+  "FIntTaskSchedulerAutoThreadLimit": 8,
+  "FFlagDebugGraphicsDisableVulkan": false
+}
+```
+
+Values can be booleans, numbers or strings. Roblox stores them all as strings and Cordial converts. The format is Bloxstrap's, so a list from a video or a Discord message pastes in as it is.
+
+While the text is not valid JSON, or a value is something else such as `null` or a list, **Apply** is off and the message under the box names the line.
+
+### Start Roblox again
+
+A `DF` flag also reaches a game that is already running, the others apply the next time you press Play; see [When a change takes effect](#when-a-change-takes-effect).
+
+<!-- /steps -->
+
+To edit the file yourself, it is one file per profile:
+
+<!-- tabs -->
+
+### Native install
+
+```text
+~/.local/share/cordial/profiles/<profile>/flags.json
+```
+
+### Flatpak
+
+```text
+~/.var/app/io.github.luohoa97.Cordial/data/cordial/profiles/<profile>/flags.json
+```
+
+`INFERRED` from how Flatpak remaps `XDG_DATA_HOME`; not checked against an installed package. The editor prints the real path under the text box.
+
+<!-- /tabs -->
+
+`CORDIAL_FLAGS` points the client at another file. It makes one file serve every profile, so it is for experiments.
+
+> [!WARNING]
+> A name Roblox does not know is accepted and ignored, silently. **Settings → FastFlags** lists, under the box, the names it finds neither in your Roblox build nor in Roblox's own settings. Check their spelling. It only warns, and saving works as usual.
+
+No warning is not proof that a flag works. Nothing is checked before Roblox has been started once, or for Cordial (rosemary), and a flag Roblox's scripts define but its settings never set may be listed although it works (`INFERRED`).
+
+Hundreds of engine flags carry a version number at the end of the name, and an override without the number is ignored without a warning. On Roblox 2.749.0.1427, `FFlagGraphicsVulkanExtendedDynamicState: false` changed nothing and `FFlagGraphicsVulkanExtendedDynamicState2: false` did. So look the name up in `~/.cache/cordial/enginesettings.json`, the copy of Roblox's settings that Cordial keeps (in a Flatpak, under `~/.var/app/io.github.luohoa97.Cordial/cache/cordial/`, `INFERRED`). If it lists the name with a number, use that one, even when the name without it is listed too, as both are in this example.
+
+To choose a graphics backend, use **Settings → General → Graphics**, not a flag. Cordial decides that before the engine starts.
+
+## When a change takes effect
+
+| Flag family | When it is read |
+|---|---|
+| `FFlag`, `FInt`, `FString` | Once, at startup. Relaunch to change them. |
+| `DFFlag`, `DFInt`, `DFString` | At startup, and again while the game runs: within a second or two of saving the file, and Roblox re-fetches its settings about every two minutes and Cordial hands the engine your overrides again straight after. |
+
+A plugin loaded part-way through a session cannot change a startup flag, whatever it writes.
+
+Cordial puts your overrides back after each Roblox refresh, whatever the family. `CORDIAL_LOG=flags=debug` logs a `re-applied` line each time, with what it cost. Two limits:
+
+- The first couple of seconds, before the engine's first fetch, are not covered.
+- It re-sends the cached copy of Roblox's document, so a flag Roblox changed during your session goes back to its older value, as at launch.
+
+`CORDIAL_NO_FLAG_REDELIVERY=1` in the client's environment turns the re-apply off. It exists to confirm that a flag reverts without it.
+
+Why: [ADR-051](adr/ADR-051-overrides-are-reapplied-after-the-engines-refresh.md).
+
+## Which layer wins
+
+Flags come from several sources and each owns its own file. From lowest precedence to highest:
+
+| Layer | Source | Notes |
+|---|---|---|
+| Roblox's settings | The client-settings document from Roblox | The base everything else is merged into. |
+| Cordial's default | Built in | Only `FFlagUserLaunchedWithBloxstrap`, see the table below. |
+| Graphics optimisation | **Settings → General → Graphics** | The "more cores" and "fewer cores" choices set thread-count flags. Balanced sets none. |
+| Plugins | `<plugin>/flags.json`, alphabetical | A plugin switched off contributes nothing. |
+| Display refresh | Built in | Sets `DFIntTaskSchedulerTargetFps` to your monitor's rate when it is above 60 Hz. A plugin or your flags beat it. |
+| Your flags | `<profile>/flags.json` | Always wins. |
+
+A plugin never writes to your file. Removing a plugin removes its flags, and when two layers set the same flag the log names both:
+
+```text
+INFO flags: FIntTaskSchedulerAutoThreadLimit = 8 from user (overrides plugin:fps-tweaks=4, plugin:net-tuner=16)
+```
+
+Two plugins that disagree are both named. The later one wins so the outcome is deterministic.
+
+Your flags live in the profile, so a flag you set while testing on one account is not still set on the account you play. A file left at the old `~/.config/cordial/flags.json` is moved into the first profile that looks for one ([ADR-013](adr/ADR-013-per-profile-configuration.md)). The layering itself: [ADR-005](adr/ADR-005-flag-service.md).
+
+## Flags and keys Cordial reads
+
+Besides Roblox's own flags, these names mean something to Cordial. The `Cordial` ones are never sent to Roblox.
+
+| Name | Values | What it does |
+|---|---|---|
+| `FFlagUserLaunchedWithBloxstrap` | `True` (default) | Tells games the launcher speaks BloxstrapRPC, which Discord presence needs. Set `"False"` to retract the claim; games can then tell they are not under a launcher that implements it. It is not an engine flag. That a game then answers yes is `INFERRED`. |
+| `DFIntTaskSchedulerTargetFps` | whole number | The engine's own frame target. Cordial sets it to your monitor's rate above 60 Hz; your value here beats that. The **Frame rate** row sets it. |
+| `CordialPresentMode` | `off`, `auto`, `mailbox`, `immediate`, `uncapped`, `fifo`, `fifo-relaxed` | Vulkan present mode. The **Frame pacing** row sets it. A mode the driver does not offer leaves the engine's own choice. |
+| `CordialGraphicsBackend` | `automatic`, `vulkan`, `gles` | Which graphics backend to offer the engine. The **Graphics** row beats a plugin's request. |
+| `CordialDeviceProfile` | `pc-windows-11`, `roblox-app`, `android-tablet`, `meta-quest` | Which device Cordial says it is. Takes effect at the next launch. `CORDIAL_DEVICE_PROFILE`, which some Graphics optimisation modes set, wins over it, and a VR launch stays `meta-quest` whatever a flag layer says. |
+
+Graphics optimisation sets these flags, sized to your physical core count:
+
+<details>
+<summary>What the more-cores and fewer-cores choices set</summary>
+
+"Windows PC - more cores" (`CORDIAL_PERFORMANCE=throughput`):
+
+| Flag | Value |
+|---|---|
+| `FIntTaskSchedulerThreadMin` | `0` |
+| `FIntTaskSchedulerAsyncTasksMinimumThreadCount` | physical cores, at most 3 |
+| `FIntTaskSchedulerAutoThreadLimit` | physical cores |
+| `FIntSmoothClusterTaskQueueMaxParallelTasks` | physical cores |
+| `FIntOcclusionWorkerThreadCount` | half the physical cores, rounded up |
+| `FFlagMovePrerenderV2` | `True` |
+| `DFIntSimMidPhaseContactPipelineBatchSize` | `128` |
+
+"Windows PC - fewer cores" (`CORDIAL_PERFORMANCE=latency`) sets only `DFIntSimMidPhaseContactPipelineBatchSize` to `128` and `FIntTaskSchedulerThreadMin` to `0`.
+
+None of these is measured on this project's hardware, which is why Balanced, which sets nothing, is the default.
+
+</details>
+
+## Raise the frame rate
+
+**Settings → General → Graphics → Frame rate** sets how many frames a second Roblox aims for, from 30 to 240. **Automatic**, the default, follows your monitor's rate above 60 Hz, unless a plugin such as FPS Flex sets a cap. A running game picks a change up within a few seconds. Going back to **Automatic** on a 60 Hz display takes up to two minutes, until Roblox next refreshes its own settings.
+
+The row saves `DFIntTaskSchedulerTargetFps` in this profile's flags, so it and the FastFlags editor always show the same number, and any other whole number can be typed there. A value of `30` held 30.0 presents a second with input flowing, against 59.9 with nothing set, on a 60 Hz output (measured 2026-12-21, signed out). On Cordial (rosemary) the flag is handed over when the game starts, and whether the macOS client honours it is `INFERRED`. A saved `CORDIAL_FRAME_RATE_LIMIT` or old `frame_rate_limit` setting is ignored.
+
+Roblox's Android client may not show a Max Frame Rate setting in its own menu: it was missing on 2.749.0.1427 on a 180 Hz desktop (one report, 2026-12-23).
+
+Drawing being pinned to your display's refresh is a separate lever: **Settings → General → Graphics → Frame pacing**. Mailbox is the default, and the FPS Flex plugin pulls the same one, so use one or the other. Frame pacing on FIFO caps you at your panel's rate whatever the target says, and applies at the next launch.
+
+> [!WARNING]
+> On a 60 Hz display, do not set a target above 60. On a 60 Hz output a cap of 90 presented about 31 frames a second and 240 about 36, against 57 to 60 with nothing set. That is one headless environment, and on a fast monitor the opposite holds: on a 240 Hz output with an NVIDIA GPU, `DFIntTaskSchedulerTargetFps=240` presented 216-232 frames a second against a flat 59.9 with the engine's own target (measured 2026-10-03). A contributor on a 180 Hz monitor reported on 0.34.0 with Roblox 2.741.0.1061 that the engine held exactly 240 for any `DFIntTaskSchedulerTargetFps` up to 99999999, with a 4.2 ms median frame time, and from disassembly that the target is read as `min(value, 240)` (2.742.0.1059 has the same sequence) ([#101](https://github.com/luohoa97/cordial/issues/101)). That is one person's report and nobody here has reproduced it, so treat a target above 240 as doing nothing until it is measured.
+
+## Make frames more even (experimental)
+
+Start Cordial (android) with `CORDIAL_FRAME_SPACING=4` to hold frames that are ready early, for up to 4 ms, so they leave evenly spaced. It is off by default and takes `0` to `8`.
+
+It adds about 2 ms of delay at 60 fps, and lowers the frame rate by about a tenth in games that do not reach their limit, so use it only with a limit your PC holds. It does not remove freezes. It has been measured in one game, where frames got clearly more even at 60 fps, so if you compare it on and off, [say what you saw](https://github.com/luohoa97/cordial/issues/334). Why: [ADR-086](adr/ADR-086-early-frames-can-be-held-for-an-even-beat.md).
+
+## Import a list from another launcher
+
+**Settings → FastFlags → Import…** reads a Bloxstrap or Fishstrap `ClientAppSettings.json`, or Sober's `config.json` (only its `fflags` object), and merges the flags into this profile's. From a terminal:
+
+```bash
+cordial --import-flags ClientAppSettings.json     # or - for standard input
+cordial --import-flags --sober                    # finds Sober's own config
+cordial --import-flags list.json --profile NAME --replace
+```
+
+Flags already set are kept unless the list sets them again. `--replace` starts from empty instead. Values are checked by prefix: `FFlag` takes `True` or `False`, `FInt` a whole number, and `FLog` anything, because a log channel takes either a number or a severity and Cordial cannot tell which one a channel wants. A name that ends in `_PlaceFilter`, `_UniverseFilter`, `_DataCenterFilter` or `_IXP` also takes anything, because its value is a list such as `True;<place ID>`.
+
+An entry the check refuses is skipped and named, and the rest are imported. A name with no FastFlag prefix is imported and listed, so a typo shows. The Sober path outside the Flatpak (`~/.config/sober/config.json`) is `INFERRED`; only the Flatpak's has been seen.
+
+## Log channels: use a severity name
+
+A `FLog` or `DFLog` channel takes a bare number (`"6"`) or a severity name (`"Verbose"`, `"Warning,6"`), and a number given to a channel that wants a name does not fail: the channel goes silent, so an empty log is not evidence the channel is quiet. **When you do not know which a channel takes, write `"Verbose"`.** Across 177 channels the engine logged under it in a signed-out launch of 2.738.0.1397, every one kept logging with it, and 66 of them (`FLogNativeDM` among them) went quiet when given a bare number.
+
+Look a channel up in [`docs/analysis/flog-channel-shapes.tsv`](https://github.com/luohoa97/cordial/blob/main/docs/analysis/flog-channel-shapes.tsv): `either` kept logging under both, `severity-only` went quiet under a number, and `unscored` is the 644 the landing page never reached, which tells you nothing. When an override in your `flags.json` gives a number to a channel known to need a name, the client log says so at launch (`flags: FLogNativeDM="100" is a bare number, ...`). Channels with no evidence are not warned about.
+
+`python3 tools/flog_channel_shapes.py` prints the shape Roblox's own settings use for the channels they set (139 in the settings fetched on 2026-10-15). Five of them are given a number there and still went quiet under one, so that document is a hint and not the rule. To repeat the measurement on a new build, `tools/flog_channel_survey.py` documents the three launches it takes.
+
+## If the interface looks coarse
+
+On Wayland there is nothing to set: Cordial renders at your display's scale, fractional ones included, and Roblox's interface stays the same size.
+
+> [!NOTE]
+> A HiDPI display means more pixels to draw: four times as many at 200% (about three times for the 3D world), about 1.6 times at 125%. If games run slower than you would like, lower **Settings → General → Graphics → Render scale** ([Render scale](settings.md#render-scale)). It helps when your graphics card is the limit.
+
+`CORDIAL_RENDER_SCALE` does the same for Cordial started from a terminal. `75%` is a share of your screen's scale, like the setting. A bare number is pixels per logical pixel whatever the screen, so `1` on a 200% screen is half its resolution. The setting beats it, except at 100%.
+
+Roblox reads the interface size once, at launch. If you drag the window to a display with a different scale, the interface changes size until you restart Cordial.
+
+On X11 Cordial follows the scale your desktop publishes as `Xft.dpi`, where 96 is 100% and 192 is 200%. To see yours, run `xrdb -query | grep Xft.dpi`. If your desktop sets none, add `Xft.dpi: 192` to `~/.Xresources`, run `xrdb -merge ~/.Xresources` and restart Cordial. X11 has one scale for all monitors.
+
+If you use X11 programs on a Wayland desktop that enlarges them itself, `Xft.dpi` stays at 96 and the game is blurry. Run Cordial on Wayland there.
+
+`CORDIAL_DPI_SCALE` overrides the interface size on both. On its own it makes the interface larger, not sharper.
+
+## If edges look jagged
+
+Roblox smooths edges with 4x MSAA at graphics quality 10 already, and not at 8. `FIntDebugForceMSAASamples` set to `4` in the FastFlags editor turns it on at 8 too. It needs more of the graphics card; how much, and how much better it looks, is not measured.

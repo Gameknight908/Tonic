@@ -1,0 +1,53 @@
+# The panel's look in Tonic: greys on near-black. build.ps1 installs it once as
+# config\VKIntox\theme.colors; edits made there or in the panel are kept.
+# Sizes are not listed: they default to the ones in widgets.patch.
+source = #bdbdbd
+mode = dark
+variant = monochrome
+contrast = medium
+
+blur = false
+background_opacity = 1.0
+blur_size = 7.5
+blur_passes = 7
+background_blur = true
+
+primary = #bdbdbd
+on-primary = #0a0a0a
+primary-container = #262626
+on-primary-container = #ffffff
+inverse-primary = #737373
+secondary = #d9b36c
+on-secondary = #0a0a0a
+secondary-container = #262626
+on-secondary-container = #ffffff
+tertiary = #6cc08b
+on-tertiary = #0a0a0a
+tertiary-container = #1b3325
+on-tertiary-container = #a8e0bc
+error = #ec323d
+on-error = #ffffff
+error-container = #3a1518
+on-error-container = #ffb3b6
+
+background = #0a0a0a
+on-background = #ffffff
+surface = #0a0a0a
+on-surface = #ffffff
+surface-variant = #303030
+on-surface-variant = #a3a3a3
+surface-dim = #0a0a0a
+surface-bright = #373737
+surface-container-lowest = #0a0a0a
+surface-container-low = #101010
+surface-container = #161616
+surface-container-high = #191919
+surface-container-highest = #262626
+inverse-surface = #191919
+inverse-on-surface = #ffffff
+inverse-surface-variant = #262626
+outline = #404040
+outline-variant = #262626
+shadow = #000000
+scrim = #000000
+surface-tint = #bdbdbd

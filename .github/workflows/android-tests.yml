@@ -1,0 +1,73 @@
+name: android-tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/android-tests.yml"
+      - "android/Cargo.toml"
+      - "android/Cargo.lock"
+      - "android/patches/**"
+      - "android/crates/cordial-win/**"
+      - "android/crates/cordial-guest/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # windows-2025 is build 26100, the same as Windows 11 24H2. windows-2022 is
+  # build 20348, the nearest a hosted runner gets to Windows 10.
+  cordial-win:
+    name: cordial-win on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test
+        working-directory: android
+        run: cargo test -p cordial-win
+
+  translator:
+    name: ARM translator on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - name: Keep Unix line endings
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - name: Get dynarmic
+        run: git submodule update --init --recursive --depth 1 android/third_party/dynarmic
+      - name: Get the Boost headers
+        shell: bash
+        run: |
+          curl -sSfL -o boost.7z https://github.com/boostorg/boost/releases/download/boost-1.86.0/boost-1.86.0-b2-nodocs.7z
+          echo "0cc3832b89700596059eaba64635f4ca9ecdfdb5bc9e13e0533eb9efefe7f0b8  boost.7z" | sha256sum -c
+          7z x -bd -o"$(cygpath -w "$RUNNER_TEMP")" boost.7z 'boost-1.86.0/boost/*' > /dev/null
+          rm boost.7z
+      - name: Build and test
+        shell: cmd
+        env:
+          CORDIAL_BOOST_INCLUDE: ${{ runner.temp }}\boost-1.86.0
+          # Short, to stay under Windows' path length limit.
+          CARGO_TARGET_DIR: C:\t
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
+          rem Visual Studio's own Clang first: a newer MSVC library refuses an
+          rem older one. The standalone LLVM supplies lld and the binutils.
+          set "PATH=%VSINSTALLDIR%VC\Tools\Llvm\x64\bin;C:\Program Files\LLVM\bin;%PATH%"
+          clang-cl --version
+          cd android
+          cargo test -p cordial-guest --features dynarmic --release

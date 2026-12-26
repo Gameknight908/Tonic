@@ -1,0 +1,12 @@
+*.spv
+!src/framegen/mako-fg/model/*.spv
+*.old
+*.so
+*.o
+build*/
+
+imgui.ini
+build-debug.sh
+.cache/
+
+.flatpak-*/

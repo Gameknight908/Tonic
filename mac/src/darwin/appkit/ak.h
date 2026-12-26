@@ -1,0 +1,186 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+#include <atomic>
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "foundation/fnd.h"
+#include "nightcap/darwin/appkit.h"
+
+namespace nightcap::darwin::ak {
+
+using namespace fnd;
+
+struct Point {
+    double x = 0, y = 0;
+};
+struct Size {
+    double width = 0, height = 0;
+};
+struct Rect {
+    Point origin;
+    Size size;
+};
+struct Insets {
+    double top = 0, left = 0, bottom = 0, right = 0;
+};
+
+}
+
+namespace nightcap::darwin::fnd {
+template <>
+struct Enc<ak::Point> {
+    static constexpr const char* code = "{CGPoint=dd}";
+    static constexpr std::size_t size = sizeof(ak::Point);
+};
+template <>
+struct Enc<ak::Size> {
+    static constexpr const char* code = "{CGSize=dd}";
+    static constexpr std::size_t size = sizeof(ak::Size);
+};
+template <>
+struct Enc<ak::Rect> {
+    static constexpr const char* code = "{CGRect={CGPoint=dd}{CGSize=dd}}";
+    static constexpr std::size_t size = sizeof(ak::Rect);
+};
+template <>
+struct Enc<ak::Insets> {
+    static constexpr const char* code = "{NSEdgeInsets=dddd}";
+    static constexpr std::size_t size = sizeof(ak::Insets);
+};
+}
+
+namespace nightcap::darwin::ak {
+
+struct Obj {
+    virtual ~Obj() = default;
+};
+
+struct Slot {
+    double v[4] = {};
+    Id obj = nullptr;
+};
+
+// One state record serves every AppKit class: geometry and links for views and
+// windows, plus a bag of named properties for everything else.
+struct State : Obj {
+    ~State() override;
+    std::vector<std::pair<const char*, Slot>> slots;
+    Rect frame, bounds;
+    Id superview = nullptr;
+    Id window = nullptr;
+    Id next_responder = nullptr;
+    Id delegate = nullptr;
+    Id content_view = nullptr;
+    Id first_responder = nullptr;
+    // Not retained and never cleared when the parent closes: check open_windows() before using it.
+    Id parent_window = nullptr;
+    // On a layer: the view it was set on. Not retained; the view clears it.
+    Id layer_host = nullptr;
+    std::vector<Id> subviews;
+    std::vector<Id> monitors;
+    std::vector<Id> tracking_areas;
+    std::vector<Id> cursor_rects;
+    std::string title;
+    std::uint64_t style_mask = 0;
+    int backend_id = 0;
+    int number = 0;
+    bool visible = false;
+    bool key = false;
+    bool miniaturized = false;
+    bool zoomed = false;
+    bool fullscreen = false;
+};
+
+State& S(Id self);
+inline Rect rect_of(double x, double y, double w, double h) { return Rect{{x, y}, {w, h}}; }
+
+// Property tables: kind is one of b(ool) i(nteger) d(ouble) @(object) r(ect)
+// s(ize) p(oint) e(dge insets). The key is the property name.
+struct Prop {
+    const char* name;
+    char kind;
+    const char* getter = nullptr;
+};
+void define_props(Builder& builder, std::initializer_list<Prop> props);
+const char* intern_key(std::string_view key);
+Slot& slot_in(State& state, const char* interned_key);
+Slot& slot(Id self, const char* key);
+Id object_prop(Id self, const char* key);
+void set_object_prop(Id self, const char* key, Id value);
+double number_prop(Id self, const char* key);
+void set_number_prop(Id self, const char* key, double value);
+
+void ak_dealloc(Id self, Sel);
+void add_fallback(Builder& builder);
+Id display_link_create(Id target, Sel selector, Id view);
+double view_refresh_hz(Id view);
+
+void post(const char* name, Id object);
+Id notification_name(const char* name);
+bool responds(Id object, const char* selector);
+void tell_delegate(Id owner, const char* selector, Id argument);
+
+Id window_for_backend(int backend_id);
+// The backend window of the view `layer` is set on; 0 when it has none.
+int layer_backend_window(Id layer);
+Id main_window();
+Id key_window();
+const std::vector<Id>& open_windows();
+bool any_window_visible();
+void note_window_closed();
+void open_in_app(std::string link, std::string_view origin);
+bool open_in_browser(const std::string& url);
+// Asked when a window is ordered in or out; true when another process shows its content, so its
+// backend window stays hidden.
+using HostedWindowHandler = bool (*)(Id window, bool shown);
+void set_hosted_window_handler(HostedWindowHandler handler);
+// The open window `window` is a child of, as another process can parent to it.
+struct ParentSurface {
+    std::string handle;
+    int width = 0, height = 0;
+};
+std::optional<ParentSurface> parent_surface(Id window);
+void forget_drag_target(Id view);
+void note_focus_changed();
+void window_deliver(Id window, const appkit::RawEvent& event);
+// Shows each visible window's content `shorter` points shorter than its backend window.
+void refit_open_windows(int shorter);
+void text_input_focus_changed();
+void text_input_follow_text_box();
+void text_input_caret_moved(Id view);
+void text_input_forget(Id object);
+void text_input_deliver(Id window, const appkit::RawEvent& event);
+Id view_hit_test(Id view, Point in_view);
+Point window_to_screen(Id window, Point p);
+double screen_height();
+// The host's displays, main first, refreshed at most once a second.
+std::vector<appkit::Display> screen_displays();
+std::optional<Point> key_window_centre();
+bool is_key_window_centre(double global_x, double global_y);
+void note_centre_warp(double global_x, double global_y);
+void clear_centre_warp();
+void define_all();
+void define_core();
+void define_app();
+void define_misc();
+void define_controls();
+void define_gl();
+
+Id* app_variable();
+bool load_main_nib(Id app);
+void app_pump(int timeout_ms);
+void app_wait_modal(const std::atomic<bool>& done);
+int application_main(int argc, char** argv);
+
+void gl_view_changed(Id view);
+void rect_fill(Rect rect);
+
+}

@@ -1,0 +1,91 @@
+// Copyright 2026 CoderDayton
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "ui/shot_seed.h"
+
+#include <string>
+
+#include "nightcap/desktop/dialog.h"
+#include "support/scratch.h"
+#include "ui/scratch_backend.h"
+
+namespace nightcap::ui::testing {
+namespace {
+
+using test_support::WriteFile;
+
+}
+
+void SeedSettings(const std::filesystem::path& root) {
+    WriteFile(root / "apps/io.github.CoderDayton.nightcap-mac.desktop", "[Desktop Entry]\nName=Nightcap\n");
+    WriteFile(root / "apps/sober.desktop", "[Desktop Entry]\nName=Sober\n");
+    WriteFile(root / "apps/mimeapps.list", "[Default Applications]\nx-scheme-handler/roblox-player=sober.desktop\n");
+    WriteFile(ScratchConfigRoot(root) / "config.yaml",
+              "version: 1\n"
+              "graphics:\n"
+              "  vsync: on\n"
+              "  frame_rate_limit: 144\n"
+              "  upscaler: sgsr2\n"
+              "  sharpness: 70\n"
+              "window:\n"
+              "  width: 1600\n"
+              "  height: 900\n"
+              "overlay:\n"
+              "  fps: true\n"
+              "  location: true\n"
+              "launch:\n"
+              "  wrapper: gamescope -w 1440 -h 1080 -S stretch -f --\n"
+              "  environment: |-\n"
+              "    MESA_SHADER_CACHE_MAX_SIZE=4G\n"
+              "    #RADV_PERFTEST=gpl\n"
+              "    SDL_VIDEODRIVER=x11\n"
+              "network:\n"
+              "  proxy_host: 127.0.0.1\n"
+              "  proxy_port: 8080\n"
+              "integrations:\n"
+              "  discord_rpc:\n"
+              "    enabled: true\n"
+              "    join:\n"
+              "      enabled: true\n");
+    WriteFile(ScratchConfigRoot(root) / "fflags.json",
+              "{\n"
+              "  \"FFlagDebugSkyGray\": true,\n"
+              "  \"FIntDebugForceMSAASamples\": 4,\n"
+              "  \"DFIntTaskSchedulerTargetFps\": 240\n"
+              "}\n");
+    WriteFile(root / "roblox" / "rbx-storage" / "a", std::string(3 * 1024 * 1024, 'x'));
+    WriteFile(root / "state" / "logs" / "nightcap-1.log", "[run] started\n[run] stopped\n");
+}
+
+Arguments DialogArguments(Mode mode) {
+    Arguments arguments;
+    arguments.mode = mode;
+    if (mode == Mode::kWarning) arguments.text = std::string();
+    return arguments;
+}
+
+void FeedDialog(DialogSession& session, Mode mode) {
+    if (mode == Mode::kProgress) {
+        session.OnPacket(desktop::kPacketProgress, "Downloading Roblox… 48 of 112 MB");
+        session.OnPacket(desktop::kPacketPercent, "43");
+        return;
+    }
+    if (mode == Mode::kAlert) {
+        session.OnPacket(desktop::kPacketHeading, "Roblox");
+        session.OnPacket(desktop::kPacketMessage, "Failed to load settings.\n\nError Code: 1001");
+        session.OnPacket(desktop::kPacketButton, "Retry");
+        session.OnPacket(desktop::kPacketButton, "Cancel");
+        session.OnPacket(desktop::kPacketFailure, QByteArray());
+        return;
+    }
+    if (mode != Mode::kMonitor) return;
+    session.OnPacket(desktop::kPacketMessage,
+                     "Nightcap could not start Roblox.\n\n"
+                     "[loader] dyld: symbol not found: _MTLCreateSystemDefaultDevice\n"
+                     "[loader] in /RobloxPlayer.app/Contents/MacOS/RobloxPlayer\n"
+                     "[run] exit status 134");
+    session.OnPacket(desktop::kPacketLogFolder, "/tmp");
+    session.OnPacket(desktop::kPacketFailure, QByteArray());
+}
+
+}

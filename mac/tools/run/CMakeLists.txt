@@ -1,0 +1,64 @@
+# Copyright 2026 CoderDayton
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+find_package(nlohmann_json REQUIRED)
+
+add_library(nightcap_client_patches STATIC
+  launch_flags.cc
+  vr_flags.cc)
+target_include_directories(nightcap_client_patches PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(nightcap_client_patches PRIVATE nlohmann_json::nlohmann_json Nightcap::CompileOptions)
+
+add_executable(nightcap main.cc account_switch.cc client_flags.cc cookie_storage.cc)
+target_link_libraries(nightcap PRIVATE
+  nightcap_client_patches
+  Nightcap::Darwin
+  Nightcap::Auth
+  Nightcap::Loader
+  Nightcap::Config
+  Nightcap::RuntimeSupport
+  Nightcap::Diagnostics
+  Nightcap::Desktop
+  Nightcap::Graphics
+  Nightcap::Perf
+  Nightcap::Network
+  Nightcap::GameSession
+  Nightcap::Replacements
+  Nightcap::CustomFont
+  Nightcap::CompileOptions)
+# The Display frame-rate limit asks SDL for the screen's refresh rate.
+if(TARGET Nightcap::Platform)
+  target_link_libraries(nightcap PRIVATE Nightcap::Platform)
+  target_compile_definitions(nightcap PRIVATE NIGHTCAP_HAS_SDL)
+endif()
+# With the updater built, nightcap alone runs the installed client.
+if(TARGET Nightcap::UpdateClient AND TARGET Nightcap::Update)
+  target_link_libraries(nightcap PRIVATE Nightcap::UpdateClient)
+  target_compile_definitions(nightcap PRIVATE
+    NIGHTCAP_HAS_UPDATER
+    NIGHTCAP_DEFAULT_SYSTEM_ROOT="${CMAKE_BINARY_DIR}/darwin-root")
+endif()
+# A plain nightcap opens the launcher only when nightcap_launcher has its window, not only the dialogs.
+if(TARGET nightcap_launcher AND NIGHTCAP_UI_SETTINGS)
+  target_compile_definitions(nightcap PRIVATE NIGHTCAP_HAS_LAUNCHER)
+endif()
+if(TARGET Nightcap::VulkanGpus)
+  target_link_libraries(nightcap PRIVATE Nightcap::VulkanGpus)
+  target_compile_definitions(nightcap PRIVATE NIGHTCAP_HAS_VULKAN_GPUS)
+endif()
+if(TARGET Nightcap::TextureOverride AND TARGET Nightcap::Metal)
+  target_link_libraries(nightcap PRIVATE Nightcap::TextureOverride)
+  target_compile_definitions(nightcap PRIVATE NIGHTCAP_HAS_TEXTURE_OVERRIDES)
+endif()
+if(TARGET Nightcap::DesktopGio)
+  target_link_libraries(nightcap PRIVATE Nightcap::DesktopGio)
+  target_compile_definitions(nightcap PRIVATE NIGHTCAP_HAS_DESKTOP_GIO)
+endif()
+if(TARGET Nightcap::NetworkGio)
+  target_link_libraries(nightcap PRIVATE Nightcap::NetworkGio)
+  target_compile_definitions(nightcap PRIVATE NIGHTCAP_HAS_NETWORK_GIO)
+endif()
+if(TARGET Nightcap::Vr AND TARGET Nightcap::Metal)
+  target_link_libraries(nightcap PRIVATE Nightcap::Vr Nightcap::Metal nlohmann_json::nlohmann_json)
+  target_compile_definitions(nightcap PRIVATE NIGHTCAP_HAS_VR)
+endif()

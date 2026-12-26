@@ -1,0 +1,9 @@
+[package]
+name = "macscan"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+gs-patch = { path = "../gs-patch" }
+goblin = "0.10"

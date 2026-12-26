@@ -1,0 +1,30 @@
+[submodule "upstream/cordial"]
+	path = upstream/cordial
+	url = https://github.com/luohoa97/cordial
+[submodule "upstream/VKIntox"]
+	path = upstream/VKIntox
+	url = https://github.com/VKIntox/VKIntox
+[submodule "android/third_party/mcpelauncher-linker"]
+	path = android/third_party/mcpelauncher-linker
+	url = https://github.com/minecraft-linux/mcpelauncher-linker
+[submodule "android/third_party/libjnivm"]
+	path = android/third_party/libjnivm
+	url = https://github.com/ChristopherHX/libjnivm
+[submodule "android/third_party/dynarmic"]
+	path = android/third_party/dynarmic
+	url = https://github.com/azahar-emu/dynarmic
+[submodule "fizz/src/vendor/imgui"]
+	path = fizz/src/vendor/imgui
+	url = https://git.buwryy.net/VKIntox/imgui-material-3.git
+[submodule "fizz/src/vendor/reshade"]
+	path = fizz/src/vendor/reshade
+	url = https://git.buwryy.net/VKIntox/reshade-vkintox.git
+[submodule "fizz/assets/builtInShaders"]
+	path = fizz/assets/builtInShaders
+	url = https://git.buwryy.net/VKIntox/VKIntoxEffects.git
+[submodule "fizz/src/vendor/mako"]
+	path = fizz/src/vendor/mako
+	url = https://github.com/eugeniosegala/MAKO.git
+[submodule "mac/third_party/Vulkan-Headers"]
+	path = mac/third_party/Vulkan-Headers
+	url = https://github.com/KhronosGroup/Vulkan-Headers.git

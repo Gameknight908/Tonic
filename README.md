@@ -3,7 +3,8 @@
 </p>
 
 <p align="center">
-  <b>Roblox on Windows without the Windows client, from one launcher.</b>
+  <b>Roblox, refreshed.</b><br>
+  Roblox on Windows without the Windows client, from one launcher.
 </p>
 
 <p align="center">

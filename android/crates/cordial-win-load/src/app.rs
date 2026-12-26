@@ -229,7 +229,7 @@ fn start() -> Result<(), (String, Option<PathBuf>)> {
     }
     // Copies still running behind the window, when several are allowed.
     let mut others: Vec<(u32, JoinHandle<()>)> = Vec::new();
-    let mut macs: Vec<(u32, Child)> = Vec::new();
+    let mut macs: Vec<(u32, JoinHandle<()>)> = Vec::new();
     loop {
         // Again after a download, whose console has no more to say.
         if !unwatched || std::env::var_os("CORDIAL_WIN_LAUNCHER_SECONDS").is_some() {
@@ -243,7 +243,7 @@ fn start() -> Result<(), (String, Option<PathBuf>)> {
                 Ok(Choice::Play(asked)) => exact = asked,
                 Ok(Choice::PlayMac(asked)) => {
                     let several = settings.on("multi_instance");
-                    macs.retain_mut(|(_, child)| matches!(child.try_wait(), Ok(None)));
+                    macs.retain(|(_, waiting)| !waiting.is_finished());
                     let taken = |n: u32| macs.iter().any(|(a, _)| *a == n) || mac::in_use(n);
                     let account = match asked {
                         Some(n) => (!taken(n)).then_some(n),
@@ -259,27 +259,39 @@ fn start() -> Result<(), (String, Option<PathBuf>)> {
                     let shaders = settings.account_option("mac", account, "shaders").and_then(Value::as_bool);
                     let renderer = settings.account_option("mac", account, "renderer").and_then(Value::as_str);
                     crate::shaders::choose_menu_key(settings.word("shader_key"));
-                    let mut child = match mac::launch(account, shaders, renderer) {
-                        Ok(child) => child,
+                    let (mut child, log) = match mac::launch(account, shaders, renderer) {
+                        Ok(started) => started,
                         Err(e) => {
                             tell(&e);
                             continue;
                         }
                     };
-                    // Shown until the client has a window. It is not stopped from
-                    // here: the button only puts this away.
-                    if let Some(loader) = Loader::open(&settings, "Starting Roblox for macOS", "Hide") {
-                        loader.wait(&mut child, None, "Starting the Mac client");
+                    // The same loading window as Android's, until the game has one.
+                    if let Some(loader) = Loader::open(&settings, "Starting Roblox", "Cancel") {
+                        let said = || mac::progress(&String::from_utf8_lossy(&fs::read(&log).unwrap_or_default()));
+                        if loader.wait(&mut child, None, "Starting Roblox", &said) == Waited::Cancelled {
+                            // This program started it just now, so it may stop it.
+                            mac::stop(&mut child);
+                            continue;
+                        }
                     }
-                    // Straight back to the window, for the next one.
+                    let mut watch = move || match child.wait() {
+                        Ok(status) if !status.success() => {
+                            tell(&format!("Roblox stopped ({status}).\n\nSend this file:\n{}", log.display()))
+                        }
+                        Ok(_) => {}
+                        Err(e) => tell(&format!("could not wait for Roblox: {e}")),
+                    };
                     if several {
-                        macs.push((account, child));
-                    } else if settings.on("reopen_after_game") {
-                        drop(child.wait());
-                    } else {
-                        break;
+                        // Straight back to the window, for the next one.
+                        macs.push((account, std::thread::spawn(watch)));
+                        continue;
                     }
-                    continue;
+                    watch();
+                    if settings.on("reopen_after_game") {
+                        continue;
+                    }
+                    break;
                 }
                 Ok(Choice::Quit) => break,
                 // The game still runs on a computer that cannot show the window.
@@ -339,7 +351,7 @@ fn start() -> Result<(), (String, Option<PathBuf>)> {
         let mut child = launch(&settings, account, &found, &log).map_err(fail)?;
         let started = Instant::now();
         if let Some(loader) = &loader {
-            if loader.wait(&mut child, Some(&log), "Starting Roblox") == Waited::Cancelled {
+            if loader.wait(&mut child, Some(&log), "Starting Roblox", &|| None) == Waited::Cancelled {
                 // This program started it just now, so it may stop it.
                 let _ = child.kill();
                 let _ = child.wait();
@@ -379,7 +391,7 @@ fn start() -> Result<(), (String, Option<PathBuf>)> {
         wanted = true;
     }
     // Stay behind, unseen, to say so if one of them falls over.
-    for (_, waiting) in others {
+    for (_, waiting) in others.into_iter().chain(macs) {
         let _ = waiting.join();
     }
     Ok(())

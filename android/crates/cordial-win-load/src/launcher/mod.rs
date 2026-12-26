@@ -58,7 +58,13 @@ impl Loader {
         work(&|_, _| {})
     }
 
-    pub fn wait(&self, _: &mut std::process::Child, _: Option<&std::path::Path>, _: &str) -> Waited {
+    pub fn wait(
+        &self,
+        _: &mut std::process::Child,
+        _: Option<&std::path::Path>,
+        _: &str,
+        _: &dyn Fn() -> Option<(&'static str, Option<u8>)>,
+    ) -> Waited {
         Waited::Up
     }
 }

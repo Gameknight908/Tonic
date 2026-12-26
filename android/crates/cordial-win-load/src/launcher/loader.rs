@@ -153,9 +153,16 @@ impl Loader {
     }
 
     /// Waits for `child`'s game. With a `log`, that is its first frame there;
-    /// without one, a window of it or of what it started.
-    pub fn wait(&self, child: &mut Child, log: Option<&Path>, text: &str) -> Waited {
-        let started = Instant::now();
+    /// without one, a window of it or of what it started. While `said` has
+    /// something, such as a download, that is shown and no time is counted.
+    pub fn wait(
+        &self,
+        child: &mut Child,
+        log: Option<&Path>,
+        text: &str,
+        said: &dyn Fn() -> Option<(&'static str, Option<u8>)>,
+    ) -> Waited {
+        let mut started = Instant::now();
         let mut windowed: Option<Instant> = None;
         let mut looked = Instant::now();
         loop {
@@ -168,6 +175,12 @@ impl Loader {
             }
             if looked.elapsed().as_millis() >= 200 {
                 looked = Instant::now();
+                if let Some((what, percent)) = said() {
+                    self.show(what, percent);
+                    started = Instant::now();
+                    windowed = None;
+                    continue;
+                }
                 let game = game_window(child.id());
                 // With a log, its window comes a while before its first frame.
                 self.show(if log.is_some() && windowed.is_some() { "Almost ready" } else { text }, None);

@@ -2,7 +2,7 @@
 //! where it is, the settings it reads, and how it is started.
 
 use std::path::PathBuf;
-use std::process::{Child, Command};
+use std::process::{Child, Command, Stdio};
 
 use serde_json::{Map, Value};
 
@@ -51,15 +51,42 @@ pub fn in_use(account: u32) -> bool {
     paths::held(&paths::mac_account_dir(account))
 }
 
-/// Starts it as `account` in a console window of its own, which shows its
-/// downloads and, if it fails, why. The child ends when it does.
-pub fn launch(account: u32, shaders: Option<bool>, renderer: Option<&str>) -> Result<Child, String> {
+/// Where the copy for `account` writes what it does, from the download on.
+fn log_file(account: u32) -> PathBuf {
+    let name = if account == 1 { "start.log".into() } else { format!("start-{account}.log") };
+    paths::mac().join("logs").join(name)
+}
+
+/// What a download that has not finished says of itself in `log`, for the
+/// loading window: what it is doing, and how far along if that is known.
+pub fn progress(log: &str) -> Option<(&'static str, Option<u8>)> {
+    for line in log.lines().rev() {
+        // Printed once the client itself is starting.
+        if line.starts_with("Tonic build ") {
+            break;
+        }
+        if line == "unpacking Roblox" {
+            return Some(("Unpacking Roblox", None));
+        }
+        if let Some(rest) = line.strip_prefix("downloading Roblox") {
+            let percent = rest.strip_prefix(": ").and_then(|p| p.strip_suffix('%')).and_then(|p| p.parse().ok());
+            return Some(("Downloading Roblox", percent));
+        }
+    }
+    None
+}
+
+/// Starts it as `account` with no window of its own, as the Android client is
+/// started: what it says goes to a file, whose path comes back with it.
+pub fn launch(account: u32, shaders: Option<bool>, renderer: Option<&str>) -> Result<(Child, PathBuf), String> {
     let program = program().ok_or("The Mac client is not here. build.ps1 puts it in a mac folder beside Tonic.exe.")?;
-    let mut run = Command::new("cmd");
-    #[cfg(windows)]
-    std::os::windows::process::CommandExt::raw_arg(&mut run, format!("/c start /wait \"\" \"{}\"", program.display()));
-    #[cfg(not(windows))]
-    let _ = program;
+    let log = log_file(account);
+    let fail = |e: std::io::Error| format!("{}: {e}", log.display());
+    std::fs::create_dir_all(log.parent().expect("the file is in a folder")).map_err(fail)?;
+    let out = std::fs::File::create(&log).map_err(fail)?;
+    let err = out.try_clone().map_err(fail)?;
+    let mut run = Command::new(program);
+    run.stdin(Stdio::null()).stdout(out).stderr(err);
     console::none_for(&mut run);
     // What the account manager chose for this account, over the Mac settings.
     if let Some(shaders) = shaders {
@@ -69,7 +96,34 @@ pub fn launch(account: u32, shaders: Option<bool>, renderer: Option<&str>) -> Re
         run.env("NIGHTCAP_RENDERER", renderer);
     }
     // So that it does not wait for a key once the game has closed.
-    run.env("TONIC_FROM_LAUNCHER", "1")
+    let child = run
+        .env("TONIC_FROM_LAUNCHER", "1")
         .env("TONIC_ACCOUNT", account.to_string())
-        .spawn().map_err(|e| format!("could not start the Mac client: {e}"))
+        .spawn()
+        .map_err(|e| format!("could not start the Mac client: {e}"))?;
+    Ok((child, log))
+}
+
+/// Stops a copy this program has just started, and the client it started.
+pub fn stop(child: &mut Child) {
+    let mut kill = Command::new("taskkill");
+    kill.args(["/T", "/F", "/PID", &child.id().to_string()]);
+    console::none_for(&mut kill);
+    let _ = kill.output();
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::progress;
+
+    #[test]
+    fn a_download_is_followed_until_the_client_starts() {
+        assert_eq!(progress(""), None);
+        assert_eq!(progress("downloading Roblox version-ab\n"), Some(("Downloading Roblox", None)));
+        assert_eq!(progress("downloading Roblox version-ab\ndownloading Roblox: 42%\n"), Some(("Downloading Roblox", Some(42))));
+        assert_eq!(progress("downloading Roblox: 100%\nunpacking Roblox\n"), Some(("Unpacking Roblox", None)));
+        assert_eq!(progress("unpacking Roblox\nTonic build local\nhello\n"), None);
+    }
 }

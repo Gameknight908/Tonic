@@ -3,6 +3,7 @@
 
 use std::error::Error;
 use std::fs;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 const LATEST: &str = "https://clientsettingscdn.roblox.com/v2/client-version/MacPlayer";
@@ -64,8 +65,14 @@ fn install(clients: &Path, version: &str) -> Result<(), Box<dyn Error>> {
     let archive = clients.join(format!("{version}.zip"));
     let partial = clients.join(format!("{version}.partial"));
     let mut response = ureq::get(format!("{DOWNLOADS}{version}-RobloxPlayer.zip")).call()?;
+    let total = response.body().content_length().filter(|n| *n > 0);
     let mut body = response.body_mut().with_config().limit(MAX_DOWNLOAD).reader();
-    std::io::copy(&mut body, &mut fs::File::create(&archive)?)?;
+    // The launcher reads these lines for its loading window.
+    let told = std::env::var_os("TONIC_FROM_LAUNCHER").is_some();
+    copy_telling(&mut body, &mut fs::File::create(&archive)?, total.filter(|_| told), |percent| {
+        println!("downloading Roblox: {percent}%");
+    })?;
+    println!("unpacking Roblox");
 
     let _ = fs::remove_dir_all(&partial);
     unpack(&archive, &partial)?;
@@ -75,6 +82,34 @@ fn install(clients: &Path, version: &str) -> Result<(), Box<dyn Error>> {
     fs::rename(&partial, &target)?;
     fs::remove_file(&archive)?;
     Ok(())
+}
+
+/// Copies `from` into `to`, telling each new percent of `total` as it goes.
+fn copy_telling(
+    from: &mut impl Read,
+    to: &mut impl Write,
+    total: Option<u64>,
+    mut tell: impl FnMut(u64),
+) -> std::io::Result<()> {
+    let mut chunk = vec![0u8; 256 * 1024];
+    let (mut done, mut shown) = (0u64, None);
+    loop {
+        let n = match from.read(&mut chunk) {
+            Ok(0) => return Ok(()),
+            Ok(n) => n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        to.write_all(&chunk[..n])?;
+        done += n as u64;
+        if let Some(total) = total {
+            let percent = (done.saturating_mul(100) / total).min(100);
+            if shown != Some(percent) {
+                shown = Some(percent);
+                tell(percent);
+            }
+        }
+    }
 }
 
 fn unpack(archive: &Path, into: &Path) -> Result<(), Box<dyn Error>> {
@@ -113,7 +148,15 @@ fn remove_other_versions(clients: &Path, keep: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::upload_name;
+    use super::{copy_telling, upload_name};
+
+    #[test]
+    fn a_copy_tells_each_percent_once() {
+        let mut told = Vec::new();
+        let mut to = Vec::new();
+        copy_telling(&mut &[7u8; 1000][..], &mut to, Some(1000), |p| told.push(p)).unwrap();
+        assert_eq!((to.len(), told), (1000, vec![100]));
+    }
 
     #[test]
     fn accepts_only_a_plain_version_name() {

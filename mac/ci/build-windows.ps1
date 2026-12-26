@@ -47,6 +47,17 @@ try {
 } finally { $zip.Dispose() }
 Copy-Item (Join-Path $repo 'third_party\licenses\LLVM.txt') "$app\LICENSE-LLVM.txt" -Force
 
+# LLVM is built against the Visual C++ runtime, which not every PC has: it goes
+# beside the program, so there is nothing else to install.
+$vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+$vs = if (Test-Path $vswhere) { & $vswhere -latest -products * -property installationPath }
+$crt = if ($vs) { Get-Item "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" | Sort-Object FullName | Select-Object -Last 1 }
+if ($crt) {
+    foreach ($dll in 'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll') { Copy-Item (Join-Path $crt.FullName $dll) $app -Force }
+} else {
+    Write-Warning 'No Visual C++ runtime to copy: the Mac client will need it installed for Metal.'
+}
+
 # The Mac libc++ Roblox needs, from Nightcap Mac's latest release, checked
 # against its signed list as ci/fetch-libcxx.sh does.
 $lib = "$app\sysroot\usr\lib"

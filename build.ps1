@@ -2,8 +2,9 @@
 #
 #   .\build.ps1             everything
 #   .\build.ps1 -Setup      dist\TonicSetup.exe, the one file to give out: Tonic.exe
-#                           with the Mac client and Fizz behind it (build those first)
-#   .\build.ps1 -Android    the launcher and the Android client: dist\Tonic.exe
+#                           with both clients and Fizz behind it (build those first)
+#   .\build.ps1 -Android    the launcher, dist\Tonic.exe, and the Android client,
+#                           dist\android\
 #   .\build.ps1 -Mac        the Mac client: dist\mac\
 #   .\build.ps1 -Fizz       the Fizz shader add-on, into %LOCALAPPDATA%\Tonic\fizz
 #
@@ -72,8 +73,12 @@ if ($Android) {
     try { Run cargo build --release -p cordial-win-load --features dynarmic }
     finally { Pop-Location; Remove-Item env:RUSTFLAGS, env:CARGO_TARGET_DIR }
     New-Item -ItemType Directory -Force $dist | Out-Null
-    try { Copy-Item (Join-Path $build 'android\release\cordialwin-load.exe') (Join-Path $dist 'Tonic.exe') -Force }
-    catch { throw 'could not write dist\Tonic.exe (is it still running?)' }
+    New-Item -ItemType Directory -Force (Join-Path $dist 'android') | Out-Null
+    try {
+        Copy-Item (Join-Path $build 'android\release\tonic.exe') (Join-Path $dist 'Tonic.exe') -Force
+        Copy-Item (Join-Path $build 'android\release\cordialwin-load.exe') (Join-Path $dist 'android\TonicAndroid.exe') -Force
+    }
+    catch { throw 'could not write to dist (is Tonic or Roblox still running?)' }
     Copy-Item (Join-Path $root 'LICENSE') (Join-Path $dist 'LICENSE.txt') -Force
 }
 
@@ -85,14 +90,14 @@ if ($Fizz) {
 # TonicSetup.exe: the program, a zip of the rest, the zip's length and a mark
 # (android\crates\cordial-win-load\src\installer.rs reads it from the end).
 if ($Setup) {
-    foreach ($needed in 'Tonic.exe', 'mac\TonicMac.exe') {
+    foreach ($needed in 'Tonic.exe', 'android\TonicAndroid.exe', 'mac\TonicMac.exe') {
         if (-not (Test-Path (Join-Path $dist $needed))) { throw "dist\$needed is not built yet" }
     }
     $staging = Join-Path $build 'setup'
     $zip = Join-Path $build 'setup.zip'
     foreach ($old in $staging, $zip) { if (Test-Path $old) { Remove-Item -Recurse -Force $old } }
     New-Item -ItemType Directory -Force $staging | Out-Null
-    Copy-Item (Join-Path $dist 'mac') (Join-Path $staging 'mac') -Recurse
+    foreach ($client in 'android', 'mac') { Copy-Item (Join-Path $dist $client) (Join-Path $staging $client) -Recurse }
     Copy-Item (Join-Path $root 'LICENSE') (Join-Path $staging 'LICENSE.txt')
     & (Join-Path $root 'fizz\src\windows\build.ps1') -Package (Join-Path $staging 'fizz')
     # A first install gets Tonic's look too; the installer keeps one already there.
@@ -112,5 +117,5 @@ if ($Setup) {
 
 Write-Host ''
 if ($Setup) { Write-Host "Setup:      $dist\TonicSetup.exe" }
-if ($Android) { Write-Host "Tonic:      $dist\Tonic.exe" }
+if ($Android) { Write-Host "Tonic:      $dist\Tonic.exe"; Write-Host "Android:    $dist\android\TonicAndroid.exe (Tonic.exe starts it from there)" }
 if ($Mac) { Write-Host "Mac client: $dist\mac\TonicMac.exe (Tonic.exe starts it from there)" }

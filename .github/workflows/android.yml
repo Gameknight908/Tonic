@@ -1,5 +1,6 @@
-# The exe to try: Tonic.exe, built for Windows, started once here, then
-# published as a pre-release in this repository.
+# The programs to try, Tonic.exe and android\TonicAndroid.exe: built for
+# Windows, started once here, then published as a pre-release in this
+# repository.
 #
 # The start downloads Roblox's Android app onto the runner and runs it signed
 # out. Nothing from it is uploaded, cached or committed. The runner has no
@@ -75,6 +76,7 @@ jobs:
           set "PATH=%VSINSTALLDIR%VC\Tools\Llvm\x64\bin;C:\Program Files\LLVM\bin;%PATH%"
           cd android
           cargo build --release -p cordial-win-load --features dynarmic || exit /b 1
+          dumpbin /nologo /dependents C:\t\release\tonic.exe
           dumpbin /nologo /dependents C:\t\release\cordialwin-load.exe
       - uses: actions/cache/save@v4
         with:
@@ -108,8 +110,9 @@ jobs:
           mkdir -p "$data/config" "$mods/content/sounds"
           echo '{"fps_cap":20,"fps_counter":true,"window":"1600x900","performance":"throughput","priority":"above","volume":50,"discord":true,"update_app":false}' > "$data/config/settings.json"
           printf 'x' > "$mods/content/sounds/tonic-check.ogg"
-          mkdir out
-          cp C:/t/release/cordialwin-load.exe out/Tonic.exe
+          mkdir -p out/android
+          cp C:/t/release/tonic.exe out/Tonic.exe
+          cp C:/t/release/cordialwin-load.exe out/android/TonicAndroid.exe
           set +e
           timeout 900 out/Tonic.exe
           echo "exit status $?"
@@ -165,7 +168,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Tonic
-          path: out/Tonic.exe
+          path: |
+            out/Tonic.exe
+            out/android/TonicAndroid.exe
           retention-days: 14
 
   publish:
@@ -186,21 +191,18 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: Tonic
-      # The exe first: until version.txt matches it, no copy updates to it.
+      # The programs first: until version.txt matches them, no copy updates.
       - name: Publish the pre-release
         env:
           GH_TOKEN: ${{ github.token }}
           BUILD: ${{ needs.windows.outputs.build }}
         run: |
-          echo "$BUILD $(sha256sum Tonic.exe | cut -d' ' -f1)" > version.txt
+          echo "$BUILD $(sha256sum Tonic.exe | cut -d' ' -f1) $(sha256sum android/TonicAndroid.exe | cut -d' ' -f1)" > version.txt
           if ! gh release view test-build > /dev/null 2>&1; then
             gh release create test-build --prerelease --target "$(git rev-parse HEAD)" \
               --title "Tonic test build" \
               --notes "Downloads Roblox once, then starts it. Early test build."
           fi
           gh release edit test-build --title "Tonic test build"
-          gh release upload test-build Tonic.exe --clobber
-          # The same file under the old name, for copies from before the rename.
-          cp Tonic.exe CordialWin.exe
-          gh release upload test-build CordialWin.exe --clobber
+          gh release upload test-build Tonic.exe android/TonicAndroid.exe --clobber
           gh release upload test-build version.txt --clobber

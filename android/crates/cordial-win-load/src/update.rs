@@ -34,10 +34,22 @@ fn fetch(name: &str, limit: u64, transfer: Duration) -> Result<Vec<u8>, String> 
     Ok(bytes)
 }
 
-/// `version.txt`: the build and the program's SHA-256.
-fn published(text: &str) -> Option<(u64, Sha256Hash)> {
+/// A build and the SHA-256 of each of its files. `version.txt` names the
+/// launcher's and the Android client's, `shaders.txt` the add-on's.
+fn published(text: &str) -> Option<(u64, Vec<Sha256Hash>)> {
     let mut words = text.split_whitespace();
-    Some((words.next()?.parse().ok()?, Sha256Hash::parse(words.next()?).ok()?))
+    let build = words.next()?.parse().ok()?;
+    let hashes: Vec<Sha256Hash> = words.map(|w| Sha256Hash::parse(w).ok()).collect::<Option<_>>()?;
+    (!hashes.is_empty()).then_some((build, hashes))
+}
+
+/// The program `name` as published, if it is the one `version.txt` meant.
+fn download(name: &str, hash: &Sha256Hash) -> Result<Vec<u8>, String> {
+    let bytes = fetch(name, 300 * 1024 * 1024, Duration::from_secs(600))?;
+    if Sha256Hash::of(&bytes) != *hash {
+        return Err(format!("{name} does not match what was published"));
+    }
+    Ok(bytes)
 }
 
 /// Put `bytes` where the running program is. Windows lets a running program be
@@ -51,6 +63,16 @@ fn replace(program: &Path, bytes: &[u8]) -> std::io::Result<()> {
         return Err(e);
     }
     Ok(())
+}
+
+/// [`replace`] for a program that may not be there yet.
+fn put(program: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    if program.is_file() {
+        let _ = std::fs::remove_file(program.with_extension("old"));
+        return replace(program, bytes);
+    }
+    std::fs::create_dir_all(program.parent().expect("a program is in a folder"))?;
+    std::fs::write(program, bytes)
 }
 
 /// Start a newer Tonic in this one's place. True if it was started, and
@@ -67,13 +89,14 @@ pub fn this_program() -> bool {
         .ok()
         .and_then(|b| published(&String::from_utf8_lossy(&b)))
         .filter(|(there, _)| *there > build);
-    let Some((_, hash)) = newer else { return false };
+    let Some((_, hashes)) = newer else { return false };
+    let [launcher, android] = hashes.as_slice() else { return false };
     println!("Updating Tonic.");
-    let updated = fetch("Tonic.exe", 300 * 1024 * 1024, Duration::from_secs(600)).and_then(|bytes| {
-        if Sha256Hash::of(&bytes) != hash {
-            return Err("the download does not match what was published".into());
-        }
-        replace(&program, &bytes).map_err(|e| e.to_string())
+    // Both are here and right before either is touched.
+    let updated = download("Tonic.exe", launcher).and_then(|launcher| {
+        let android = download("TonicAndroid.exe", android)?;
+        let client = program.with_file_name("android").join("TonicAndroid.exe");
+        put(&client, &android).and_then(|()| replace(&program, &launcher)).map_err(|e| e.to_string())
     });
     if let Err(e) = updated {
         println!("not updated: {e}");
@@ -109,10 +132,10 @@ pub fn shader_add_on() {
         .ok()
         .and_then(|b| published(&String::from_utf8_lossy(&b)))
         .filter(|(there, _)| *there > here);
-    let Some((there, hash)) = newer else { return };
+    let Some((there, hashes)) = newer else { return };
     println!("Updating the shader add-on.");
     let updated = fetch("TonicShaders.zip", 100 * 1024 * 1024, Duration::from_secs(600)).and_then(|bytes| {
-        if Sha256Hash::of(&bytes) != hash {
+        if Some(&Sha256Hash::of(&bytes)) != hashes.first() {
             return Err("the download does not match what was published".into());
         }
         unpack(&bytes, &folder)?;
@@ -163,7 +186,8 @@ mod tests {
     fn the_published_line() {
         let hash = Sha256Hash::of(b"x");
         let (build, got) = published(&format!("1766530000 {hash}\n")).unwrap();
-        assert_eq!((build, got), (1_766_530_000, hash));
+        assert_eq!((build, got), (1_766_530_000, vec![hash]));
+        assert_eq!(published(&format!("1 {hash} {hash}")).unwrap().1.len(), 2);
         assert!(published("").is_none());
         assert!(published("soon ab").is_none());
     }

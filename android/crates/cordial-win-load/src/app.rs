@@ -1,5 +1,5 @@
-//! `Tonic.exe` with no arguments: get Roblox once, then run it in a second
-//! copy of this program whose output goes to a log, so that a crash still ends
+//! `Tonic.exe`: get Roblox once, then run it in the Android client, a program
+//! of its own whose output goes to a log, so that a crash still ends
 //! with a message that names the log.
 //!
 //! `CORDIAL_WIN_QUIET` leaves out the message box, for runs nobody watches.
@@ -196,11 +196,19 @@ fn all_taken(several: bool) -> &'static str {
     }
 }
 
+/// The Android client, in the `android` folder beside this program.
+fn client() -> Result<PathBuf, String> {
+    std::env::current_exe()
+        .ok()
+        .and_then(|me| Some(me.parent()?.join("android").join("TonicAndroid.exe")))
+        .filter(|program| program.is_file())
+        .ok_or_else(|| "The Android client is not here. build.ps1 puts it in an android folder beside Tonic.exe.".into())
+}
+
 fn launch(settings: &Settings, account: u32, (library, apk): &(PathBuf, PathBuf), log: &Path) -> Result<Child, String> {
     let out = fs::File::create(log).map_err(|e| format!("{}: {e}", log.display()))?;
     let err = out.try_clone().map_err(|e| e.to_string())?;
-    let me = std::env::current_exe().map_err(|e| format!("could not start: {e}"))?;
-    let mut run = Command::new(me);
+    let mut run = Command::new(client()?);
     settings.for_android(account).apply(&mut run);
     if account > 1 {
         run.env("CORDIAL_WIN_DATA", paths::account_dir(account));

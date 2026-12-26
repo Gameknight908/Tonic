@@ -42,7 +42,7 @@ and check new depth code (built-in shaders, depth resolve) against it.
 ## Effect packs
 
 Shaders > Get effects lists packs to download. `get_effects.cc` draws the page
-and runs `Tonic.exe --effects list | get <names> | remove <names>`; the lists and
+and runs the game's own program with `--effects list | get <names> | remove <names>`; the lists and
 the downloading are in `cordial-win-load/src/packs.rs`. Each pack is a folder in
 `config\VKIntox\reshade\catalogue`, with `Shaders` and `Textures` inside.
 Bloxshade also has `Presets`: they are copied to `configs\shaders`, where the

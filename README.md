@@ -67,14 +67,15 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 dist\
   TonicSetup.exe  the installer: everything in one file
-  Tonic.exe       the launcher and the Android client
+  Tonic.exe       the launcher
+  android\        the Android client
   mac\            the Mac client and its DLLs
 build\            everything made on the way; safe to delete
 ```
 
 Then run `dist\TonicSetup.exe` to install, or `dist\Tonic.exe` to run it where it is.
 
-The installer puts Tonic in `%LOCALAPPDATA%\Tonic\app` without needing an administrator, offers Start menu and desktop shortcuts, the Mac client and Fizz, and adds Tonic to Windows' list of installed apps.
+The installer puts Tonic in `%LOCALAPPDATA%\Tonic\app`, laid out the same way, without needing an administrator, offers Start menu and desktop shortcuts, the Mac client and Fizz, and adds Tonic to Windows' list of installed apps.
 
 ## Files and accounts
 
@@ -100,7 +101,7 @@ See also [how Roblox links accounts](docs/account-linking.md).
 
 | Path | What it is |
 |---|---|
-| [`android/`](android) | The Android client (Cordial, with the Windows port) and the launcher |
+| [`android/`](android) | The Android client (Cordial, with the Windows port). The launcher's code is here too, as a program of its own |
 | [`mac/`](mac) | The Mac client (Nightcap Mac, with the Windows port) |
 | [`fizz/`](fizz) | The shader add-on (VKIntox, with the Windows port) |
 | [`shared/`](shared) | Code both clients use |

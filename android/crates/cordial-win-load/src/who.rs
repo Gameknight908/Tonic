@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use crate::{paths, session};
+use crate::{paths, sealed};
 
 #[derive(Debug, PartialEq)]
 pub struct Who {
@@ -27,7 +27,7 @@ impl Who {
 
 /// Signed in to the Android client, which saves who it is.
 pub fn android(account: u32) -> Option<Who> {
-    let record = session::read(&paths::account_dir(account).join("account"), "identity")?;
+    let record = sealed::read(&paths::account_dir(account).join("account"), "identity")?;
     Who::from_record(&serde_json::from_str(&record).ok()?, ["userId", "username", "displayName"])
 }
 
@@ -53,7 +53,7 @@ fn app_storage(dir: &Path, depth: u32) -> Option<PathBuf> {
 }
 
 fn mac_in(account: &Path) -> Option<Who> {
-    let cookies = session::read(&account.join("share").join("nightcap").join("secrets"), &secret("cookies"))?;
+    let cookies = sealed::read(&account.join("share").join("nightcap").join("secrets"), &secret("cookies"))?;
     if !cookies.contains("\".ROBLOSECURITY\"") {
         return None;
     }

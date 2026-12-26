@@ -1,6 +1,8 @@
 //! Load `libroblox.so` (arm64), run its constructors and call `JNI_OnLoad`
 //! through the translator, with every import answered here in portable Rust.
 //!
+//! Built as `android\TonicAndroid.exe`, which the launcher starts.
+//!
 //! This is the Windows counterpart of upstream's
 //! `cordial-run --guest-arm64 --jni-onload`, which leans on glibc and the
 //! bionic linker. It builds on Linux too, which is how it is tested without
@@ -13,19 +15,7 @@
 #![allow(unsafe_code, clippy::undocumented_unsafe_blocks)]
 
 mod android;
-mod app;
-mod console;
-mod i18n;
-#[cfg_attr(not(windows), allow(dead_code))]
-mod installer;
-mod launcher;
-mod mac;
 mod maps;
-mod mods;
-mod settings;
-mod update;
-#[cfg_attr(not(windows), allow(dead_code))]
-mod who;
 mod data;
 mod discord;
 mod fd;
@@ -40,18 +30,18 @@ mod guest;
 mod libc;
 mod net;
 mod packs;
-mod paths;
 mod perf;
 mod pthread;
 mod rest;
 mod scan;
 mod session;
-mod shaders;
 mod startup;
 mod stdio;
 mod system;
 mod time;
 mod webpage;
+
+use cordial_win_load::{apk, mods, paths, sealed, settings, shaders};
 
 use std::process::ExitCode;
 use std::time::Instant;
@@ -81,13 +71,11 @@ pub(crate) fn end(code: i32) -> ! {
 
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
-    // Alone it is the app; with the engine named it loads that one.
+    // The launcher names the engine and the APK.
     let Some(path) = args.next() else {
-        return app::run();
+        eprintln!("This is Tonic's Android client: open Tonic.exe, which starts it.");
+        return ExitCode::FAILURE;
     };
-    if path == "--uninstall" {
-        return app::uninstall();
-    }
     // Beside a running game, so before the account is claimed.
     if path == packs::COMMAND {
         return packs::run(&args.collect::<Vec<_>>());

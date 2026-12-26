@@ -1,6 +1,6 @@
 //! TonicSetup.exe is Tonic.exe with a zip of everything else behind it
-//! (`build.ps1 -Setup`). Run, it offers to install: the program and the Mac
-//! client into `%LOCALAPPDATA%\Tonic\app`, Fizz beside the other parts, with
+//! (`build.ps1 -Setup`). Run, it offers to install: the launcher and the two
+//! clients into `%LOCALAPPDATA%\Tonic\app`, Fizz beside the other parts, with
 //! shortcuts and an entry in Windows' list of apps that removes it again.
 
 use std::fs;
@@ -71,7 +71,7 @@ fn unpack(payload: &[u8], app: &Path, fizz: &Path, choices: Choices, say: &dyn F
         say("Installing", Some((i * 100 / all.max(1)) as u8));
         let mut file = zip.by_index(i).map_err(|e| e.to_string())?;
         let Some(name) = entry(&file.name().map_err(|e| e.to_string())?) else { continue };
-        let to = if name.starts_with("mac/") && choices.mac || name == "LICENSE.txt" {
+        let to = if name.starts_with("android/") || name.starts_with("mac/") && choices.mac || name == "LICENSE.txt" {
             app.join(&name)
         } else if let Some(rest) = name.strip_prefix("fizz/").filter(|_| choices.fizz) {
             let to = fizz.join(rest);
@@ -155,10 +155,12 @@ pub fn install(choices: Choices, say: &dyn Fn(&str, Option<u8>)) -> Result<PathB
     let new = app.join("Tonic.exe.new");
     fs::write(&new, &bytes).map_err(failed)?;
     fs::rename(&new, &program).map_err(|_| "Close Tonic first, then run the setup again.".to_owned())?;
-    // Nothing of an older Mac client is left among the new one.
-    match fs::remove_dir_all(app.join("mac")) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(failed(e)),
-        _ => {}
+    // Nothing of an older client is left among the new ones.
+    for client in ["android", "mac"] {
+        match fs::remove_dir_all(app.join(client)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(failed(e)),
+            _ => {}
+        }
     }
     unpack(&payload, &app, &paths::fizz(), choices, say)?;
     say("Making shortcuts", None);
@@ -242,14 +244,14 @@ mod tests {
         fs::create_dir_all(fizz.join("config/VKIntox")).unwrap();
         fs::write(fizz.join("config/VKIntox/VKIntox.conf"), "mine").unwrap();
         let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
-        for name in ["mac/TonicMac.exe", "fizz/layer/vkintox.dll", "fizz/config/VKIntox/VKIntox.conf", "LICENSE.txt"] {
+        for name in ["android/TonicAndroid.exe", "mac/TonicMac.exe", "fizz/layer/vkintox.dll", "fizz/config/VKIntox/VKIntox.conf", "LICENSE.txt"] {
             zip.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
             zip.write_all(b"new").unwrap();
         }
         let payload = zip.finish().unwrap().into_inner();
         let choices = Choices { start_menu: false, desktop: false, mac: false, fizz: true };
         unpack(&payload, &app, &fizz, choices, &|_, _| {}).unwrap();
-        assert!(!app.join("mac").exists());
+        assert!(!app.join("mac").exists() && app.join("android/TonicAndroid.exe").is_file());
         assert!(app.join("LICENSE.txt").is_file() && fizz.join("layer/vkintox.dll").is_file());
         assert_eq!(fs::read_to_string(fizz.join("config/VKIntox/VKIntox.conf")).unwrap(), "mine");
         fs::remove_dir_all(at).unwrap();

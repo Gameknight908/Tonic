@@ -77,7 +77,7 @@ pub fn prepare(library: &Path, apk: &Path) -> Result<Prepared, String> {
     std::env::set_current_dir(data).map_err(|e| format!("{}: {e}", data.display()))?;
     let own = crate::mods::overlay(
         &crate::settings::Settings::load(),
-        &android::asset_names(&apk),
+        &crate::apk::asset_names(&apk),
         &crate::mods::folder(),
     );
     if !own.is_empty() {

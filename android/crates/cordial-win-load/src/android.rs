@@ -118,12 +118,6 @@ fn read_asset(name: &str) -> Option<Found> {
     Some(hit)
 }
 
-/// The names under `assets/` in the APK.
-pub fn asset_names(apk: &Path) -> Vec<String> {
-    let Some(zip) = fs::File::open(apk).ok().and_then(|f| zip::ZipArchive::new(f).ok()) else { return Vec::new() };
-    zip.file_names().filter_map(|n| n.ok()?.strip_prefix("assets/").map(String::from)).collect()
-}
-
 fn mark(file: &Path) -> Result<String, String> {
     let meta = fs::metadata(file).map_err(|e| format!("{}: {e}", file.display()))?;
     Ok(format!("{} {:?}", meta.len(), meta.modified().ok()))

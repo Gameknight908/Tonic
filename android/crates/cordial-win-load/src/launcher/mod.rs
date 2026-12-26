@@ -462,7 +462,7 @@ mod window {
             "mac_built": mac::program().is_some(),
             "mods_unused": mods::unused(
                 &mods::folder(),
-                apk.map(crate::android::asset_names).as_deref(),
+                apk.map(crate::apk::asset_names).as_deref(),
                 mac::resources().as_deref(),
             ),
             "logo": include_str!("../../assets/tonic-icon.svg"),

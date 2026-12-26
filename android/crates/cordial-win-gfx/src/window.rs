@@ -3,13 +3,12 @@
 //! focused text box is shown as a Windows edit control over the window.
 
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
-use windows_sys::Win32::System::SystemServices::SS_CENTER;
 use windows_sys::Win32::Graphics::Gdi::{
     ClientToScreen, CreateFontW, DeleteObject, GetMonitorInfoW, MonitorFromWindow, HFONT, MONITORINFO,
     MONITOR_DEFAULTTONEAREST,
@@ -26,8 +25,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AdjustWindowRect, ClipCursor, GetClientRect, GetCursorPos, GetForegroundWindow, GetWindowRect, SetCursor, SetCursorPos,
-    SetLayeredWindowAttributes, LWA_ALPHA, SWP_NOSIZE, SW_SHOWNOACTIVATE, WM_INPUT, WM_SETCURSOR, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, WS_EX_TRANSPARENT, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetWindowTextLengthW,
+    SWP_NOSIZE, WM_INPUT, WM_SETCURSOR, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetWindowTextLengthW,
     GetPropW, GetWindowTextW, RemovePropW, SetPropW, LoadCursorW, LoadIconW, PeekMessageW, IsIconic, MsgWaitForMultipleObjectsEx, MWMO_INPUTAVAILABLE, QS_ALLINPUT, RegisterClassW, SendMessageW, SetWindowPos, SetWindowTextW,
     ShowWindow, TranslateMessage, CW_USEDEFAULT, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_MULTILINE, ES_PASSWORD,
     ES_WANTRETURN, IDC_ARROW, MSG, PM_REMOVE, SWP_NOACTIVATE, SWP_NOZORDER, SW_SHOW, WM_CLOSE, WM_KEYDOWN,
@@ -51,12 +49,11 @@ pub struct Options {
     pub raw_mouse: bool,
     /// How far the camera turns for a movement.
     pub sensitivity: f32,
-    pub fps_counter: bool,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { fullscreen: false, mouse_lock: true, raw_mouse: true, sensitivity: 1.0, fps_counter: false }
+        Options { fullscreen: false, mouse_lock: true, raw_mouse: true, sensitivity: 1.0 }
     }
 }
 
@@ -164,8 +161,6 @@ struct State {
     last: (f32, f32),
     /// Where the pointer was before it was held, while it is.
     held: Option<POINT>,
-    /// The frame counter on screen, and what it counted from.
-    counter: Option<(isize, Instant, u64)>,
 }
 
 thread_local! {
@@ -425,68 +420,6 @@ fn clip(window: HWND) {
     }
 }
 
-/// The frames shown in the last second, in the window's top left corner.
-fn update_counter() {
-    if !options().fps_counter {
-        return;
-    }
-    let (main, counter) = STATE.with(|s| {
-        let s = s.borrow();
-        (s.main as HWND, s.counter)
-    });
-    let now = Instant::now();
-    let frames = crate::vk::FRAMES.load(Ordering::Relaxed);
-    let (window, since, from) = match counter {
-        Some(c) => c,
-        None => {
-            let (class, text) = (wide("STATIC"), wide(""));
-            // SAFETY: NUL-terminated strings; a popup owned by our window.
-            let window = unsafe {
-                let window = CreateWindowExW(
-                    WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_LAYERED,
-                    class.as_ptr(),
-                    text.as_ptr(),
-                    WS_POPUP | SS_CENTER as u32,
-                    0,
-                    0,
-                    84,
-                    22,
-                    main,
-                    std::ptr::null_mut(),
-                    GetModuleHandleW(std::ptr::null()),
-                    std::ptr::null(),
-                );
-                SetLayeredWindowAttributes(window, 0, 210, LWA_ALPHA);
-                ShowWindow(window, SW_SHOWNOACTIVATE);
-                window
-            };
-            (window as isize, now, frames)
-        }
-    };
-    let elapsed = now.duration_since(since);
-    let (since, from) = if elapsed >= Duration::from_secs(1) {
-        let fps = ((frames - from) as f64 / elapsed.as_secs_f64()).round();
-        static SECONDS: AtomicU32 = AtomicU32::new(0);
-        // In the log now and then too.
-        if SECONDS.fetch_add(1, Ordering::Relaxed) % 5 == 0 {
-            println!("frame rate: {fps}");
-        }
-        let text = wide(&format!("{fps} FPS"));
-        // SAFETY: our own control.
-        unsafe { SetWindowTextW(window as HWND, text.as_ptr()) };
-        (now, frames)
-    } else {
-        (since, from)
-    };
-    let mut at = POINT { x: 8, y: 8 };
-    // SAFETY: our own windows.
-    unsafe {
-        ClientToScreen(main, &mut at);
-        SetWindowPos(window as HWND, std::ptr::null_mut(), at.x, at.y, 0, 0, SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOSIZE);
-    }
-    STATE.with(|s| s.borrow_mut().counter = Some((window, since, from)));
-}
-
 /// The middle of the screen's free part; the title bar stays in reach where
 /// the window is bigger.
 fn centre_on_screen(window: HWND) {
@@ -714,7 +647,6 @@ pub fn pump() -> bool {
     }
     update_editor();
     update_lock();
-    update_counter();
     // SAFETY: a message structure of our own.
     unsafe {
         let mut m: MSG = std::mem::zeroed();

@@ -213,9 +213,6 @@ fn apply_settings(folder: &Folder, program: &Path) {
     for (name, value) in environment(&settings) {
         put(name, &value);
     }
-    if settings["fps_counter"].as_bool() == Some(true) {
-        crate::fps::show_counter();
-    }
     set_priority(settings["priority"].as_str().unwrap_or(""));
     let on = |key: &str| c_int::from(settings[key].as_bool().unwrap_or(false));
     unsafe { tonic_apply_settings(on("vsync"), on("system_cursor"), on("quiet")) };

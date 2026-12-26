@@ -240,7 +240,6 @@ const PAGES = {
   graphics: { name: "Graphics", groups: [
     ["Frame rate", [
       number("fps_cap", "Frame rate cap", "1 to 240, the most Roblox allows. Leave empty for Roblox's own limit.", 1, 240, 1, "Roblox's"),
-      toggle("fps_counter", "Show frame rate", "A counter in the top left corner while you play."),
       choice("vsync", "VSync", "Lines frames up with the display. On also holds the cap to your screen's refresh rate.",
         [["default", "Default"], ["on", "On"], ["off", "Off"]]),
       choice("present_mode", "Present mode", "Overrides VSync when set. Mailbox stops tearing without capping the frame rate.",
@@ -342,7 +341,6 @@ const PAGES = {
       onMac(choice("frame_rate", "Frame rate cap", "Roblox's leaves the cap to the in-game menu.",
         [["", "Roblox's"], ["display", "Display"], ["unlimited", "Unlimited"],
           ...["30", "60", "75", "90", "120", "144", "165", "240", "360"].map((n) => [n, n])])),
-      onMac(toggle("fps_counter", "Show frame rate", "A counter in the top left corner while you play.")),
       onMac(toggle("vsync", "VSync", "Lines frames up with the display to stop tearing."))]],
     ["Display", [
       onMac(choice("window", "Window size", "The size the window opens at; drag or maximise it any time. Sizes too big for this screen are left out.",

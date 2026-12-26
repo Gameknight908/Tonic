@@ -70,7 +70,7 @@ static INSTANCE: AtomicU64 = AtomicU64::new(0);
 static HOST_FORMAT_PROPERTIES: AtomicUsize = AtomicUsize::new(0);
 static HOST_CREATE_DEVICE: AtomicUsize = AtomicUsize::new(0);
 static HOST_CREATE_SWAPCHAIN: AtomicUsize = AtomicUsize::new(0);
-/// Frames the engine has shown, for the counter on screen.
+/// Frames the engine has shown.
 pub static FRAMES: AtomicU64 = AtomicU64::new(0);
 /// The card the engine made its device on.
 static PHYSICAL: AtomicUsize = AtomicUsize::new(0);

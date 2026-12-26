@@ -28,7 +28,6 @@ fn surface() -> Result<Surface, String> {
             .ok()
             .and_then(|v| v.parse::<f32>().ok())
             .map_or(1.0, |v| v.clamp(0.1, 10.0)),
-        fps_counter: on("TONIC_FPS_COUNTER", false),
     });
     let page_events = crate::input::sink();
     let (send, receive) = std::sync::mpsc::channel();

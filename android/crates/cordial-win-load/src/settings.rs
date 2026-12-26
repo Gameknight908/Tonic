@@ -184,9 +184,6 @@ impl Settings {
         if self.on("timings") {
             run.env("TONIC_TIMINGS", "1");
         }
-        if self.on("fps_counter") {
-            run.env("TONIC_FPS_COUNTER", "1");
-        }
         for (key, name) in
             [("mouse_lock", "TONIC_MOUSE_LOCK"), ("raw_mouse", "TONIC_RAW_MOUSE"), ("gamepad", "TONIC_GAMEPAD")]
         {

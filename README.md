@@ -18,7 +18,8 @@
   <a href="#getting-started">Getting started</a> ·
   <a href="#files-and-accounts">Files and accounts</a> ·
   <a href="#repository">Repository</a> ·
-  <a href="#credits">Credits</a>
+  <a href="#credits">Credits</a> ·
+  <a href="#support-tonic">Support</a>
 </p>
 
 > [!WARNING]
@@ -112,6 +113,23 @@ See also [how Roblox links accounts](docs/account-linking.md).
 ### Staying current
 
 Three workflows bring in upstream's new commits each day: [Cordial](.github/workflows/upstream-cordial.yml), [Nightcap Mac](.github/workflows/upstream-mac.yml) and [VKIntox](.github/workflows/upstream-fizz.yml). Each builds the result and keeps it only if that passes. A clash or a failure opens an issue and changes nothing. By hand: `scripts/merge-upstream.sh cordial`, `nightcap` or `VKIntox`.
+
+## Support Tonic
+
+Tonic is free. If you want to help it along:
+
+**[Donate $1.25](https://aquadratic.com/pay/cmy53xbe4000n50xbi100pbhw)** by card, PayPal, Apple Pay, Google Pay, Cash App or crypto.
+
+Or send crypto straight to the project:
+
+| Coin | Address |
+|---|---|
+| Bitcoin | `bc1q9a3sawregs0fzsnq082f47ukt4kercjyty6m6c` |
+| Ethereum | `0xCEf81F7297165d25d7aC9c0dFdDaC761D38389f4` |
+| USDT (Ethereum, ERC-20) | `0xCEf81F7297165d25d7aC9c0dFdDaC761D38389f4` |
+| Litecoin | `LcvXbyKB431pQ8gWgByqUQNjCVQZ3sDmbb` |
+
+Send only the coin and network listed beside an address, or it can be lost.
 
 ## Credits
 

@@ -407,6 +407,13 @@ const PER_FILE: &[(&str, &str, &str)] = &[
     ("iokit.cc", "Id hid_null(Id, ...)", "Id hid_null(Id)"),
     ("iokit.cc", "std::uint32_t hid_error(Id, ...)", "std::uint32_t hid_error(Id)"),
     ("iokit.cc", "std::int64_t hid_zero(Id, ...)", "std::int64_t hid_zero(Id)"),
+    // Every unknown message (the in-app browser sends one to its cursor) asks
+    // NSObject for a signature first. Unmarked, that call reads garbage.
+    (
+        "ak_core.cc",
+        "reinterpret_cast<Id (*)(Id, Sel, Sel)>(base)",
+        "reinterpret_cast<Id (NIGHTCAP_DARWIN_ABI*)(Id, Sel, Sel)>(base)",
+    ),
     // A view that could not be made (Roblox's web view, with no WebKit) is nil.
     // Upstream's positioned insert then dropped another view and kept the nil,
     // which crashed at the next layout.

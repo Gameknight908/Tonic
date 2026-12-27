@@ -58,6 +58,64 @@ fn header() -> String {
     out
 }
 
+/// How often the log that is always written says how fast the game is.
+const SPEED_EVERY: Duration = Duration::from_secs(30);
+
+/// Writes a line on speed to the ordinary log now and then, so that a log sent
+/// by someone who finds it slow says how slow, and what was busy.
+pub fn watch() {
+    let cores = std::thread::available_parallelism().map_or(0, |n| n.get());
+    let cap = std::env::var("TONIC_FPS").unwrap_or_else(|_| "Roblox's own".into());
+    let mode = std::env::var("TONIC_PERFORMANCE").unwrap_or_else(|_| "standard".into());
+    let shaders = if std::env::var_os("VK_INSTANCE_LAYERS").is_some() { "installed" } else { "not installed" };
+    println!("speed: {cores} logical processors, frame cap {cap}, performance {mode}, shaders {shaders}");
+    std::thread::spawn(move || {
+        let mut last = (Instant::now(), process_cpu(), game_threads());
+        loop {
+            std::thread::sleep(SPEED_EVERY);
+            let now = (Instant::now(), process_cpu(), game_threads());
+            let seconds = now.0.duration_since(last.0).as_secs_f64();
+            let busiest = now
+                .2
+                .iter()
+                .map(|(id, cpu)| cpu.saturating_sub(last.2.get(id).copied().unwrap_or(0)))
+                .max()
+                .unwrap_or(0);
+            let share = |ns: u64| ns as f64 / (seconds * 1e9);
+            let frames = cordial_win_gfx::vk::take_frame_times();
+            if let Some(line) =
+                speed_line(frames, seconds, share(now.1.saturating_sub(last.1)), share(busiest), cores)
+            {
+                let (width, height) = crate::android::size();
+                println!("{line}; window {width}x{height}");
+            }
+            last = now;
+        }
+    });
+}
+
+fn game_threads() -> HashMap<i32, u64> {
+    cordial_guest::guest_threads().iter().map(|t| (t.tid, thread_cpu(t.tid))).collect()
+}
+
+/// `busy` and `busiest` are in processors. Nothing drawn, nothing said.
+fn speed_line(mut ms: Vec<f32>, seconds: f64, busy: f64, busiest: f64, cores: usize) -> Option<String> {
+    if ms.is_empty() {
+        return None;
+    }
+    ms.sort_by(f32::total_cmp);
+    Some(format!(
+        "speed: {:.0} frames a second; ms a frame: middle {:.1}, 99% under {:.1}; {} over {:.0} ms; \
+         processor {busy:.1} of {cores} busy, busiest thread {:.0}%",
+        ms.len() as f64 / seconds,
+        percentile(&ms, 0.5),
+        percentile(&ms, 0.99),
+        ms.iter().filter(|&&t| t > timing::SLOW_MS).count(),
+        timing::SLOW_MS,
+        busiest * 100.0,
+    ))
+}
+
 /// Every running total at one moment.
 #[derive(Default)]
 struct Totals {
@@ -250,6 +308,14 @@ fn process_cpu() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_speed_line_says_how_fast() {
+        assert_eq!(speed_line(Vec::new(), 30.0, 1.0, 1.0, 12), None);
+        let line = speed_line(vec![16.0, 40.0, 17.0, 15.0], 2.0, 4.25, 0.98, 12).unwrap();
+        assert!(line.starts_with("speed: 2 frames a second; ms a frame: middle 16.0, 99% under 40.0"), "{line}");
+        assert!(line.contains("1 over 33 ms; processor 4.2 of 12 busy, busiest thread 98%"), "{line}");
+    }
 
     #[test]
     fn the_report_says_what_changed() {

@@ -126,6 +126,9 @@ extern "C" fn create_device(
     let result = host(physical, stripped.as_ref().map_or(info, |s| s.as_ptr(info)), allocator, out);
     drop(stripped);
     PHYSICAL.store(physical as usize, Ordering::Relaxed);
+    if result == 0 {
+        name_card(physical);
+    }
     if result == 0 && !out.is_null() {
         // SAFETY: the driver just wrote the handle.
         vulkan_etc::device_created(physical, unsafe { *out });
@@ -134,6 +137,44 @@ extern "C" fn create_device(
         }
     }
     result
+}
+
+/// Says in the log which card draws, for whoever reads it later.
+fn name_card(physical: *mut c_void) {
+    type Properties = extern "C" fn(*mut c_void, *mut u64);
+    static SAID: std::sync::Once = std::sync::Once::new();
+    let f = instance_proc(c"vkGetPhysicalDeviceProperties");
+    if f == 0 {
+        return;
+    }
+    SAID.call_once(|| {
+        // More than `VkPhysicalDeviceProperties` holds. The name is 256 bytes
+        // after five 32-bit numbers.
+        let mut raw = [0u64; 256];
+        // SAFETY: the host command of this signature, and room to spare.
+        let f = unsafe { std::mem::transmute::<usize, Properties>(f) };
+        f(physical, raw.as_mut_ptr());
+        let bytes: Vec<u8> = raw.iter().flat_map(|w| w.to_le_bytes()).skip(20).take(256).collect();
+        let name = CStr::from_bytes_until_nul(&bytes).map(CStr::to_string_lossy).unwrap_or_default();
+        println!("graphics: drawing on {name}");
+    });
+}
+
+/// When the last frame was shown, and the times between frames since the last
+/// [`take_frame_times`], in milliseconds.
+static FRAME_TIMES: Mutex<(Option<Instant>, Vec<f32>)> = Mutex::new((None, Vec::new()));
+
+fn note_frame() {
+    let Ok(mut times) = FRAME_TIMES.lock() else { return };
+    let now = Instant::now();
+    // Bounded, in case nothing takes them.
+    if let Some(last) = times.0.replace(now).filter(|_| times.1.len() < 20_000) {
+        times.1.push(now.duration_since(last).as_secs_f32() * 1000.0);
+    }
+}
+
+pub fn take_frame_times() -> Vec<f32> {
+    FRAME_TIMES.lock().map(|mut times| std::mem::take(&mut times.1)).unwrap_or_default()
 }
 
 /// The player's frame cap, from `TONIC_FPS`.
@@ -540,6 +581,7 @@ fn present(surface: Surface, inner: Handler) -> Handler {
             println!("first frame");
         }
         timing::frame();
+        note_frame();
         // Minimised between acquire and here: the frame is dropped, not the swapchain.
         #[cfg(windows)]
         if c.x(0) as i32 == OUT_OF_DATE && crate::window::minimised() {

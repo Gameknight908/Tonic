@@ -39,6 +39,8 @@ mod startup;
 mod stdio;
 mod system;
 mod time;
+#[path = "../../../../shared/timer.rs"]
+mod timer;
 mod webpage;
 
 use cordial_win_load::{apk, mods, paths, sealed, settings, shaders};
@@ -106,18 +108,6 @@ fn main() -> ExitCode {
     }
 }
 
-/// Windows ends a timed wait on its next timer tick, 15.6 ms apart unless a
-/// program asks for better: most of a frame, for a thread that meant to sleep
-/// one. The engine's timed waits end on time with the tick at 1 ms. Only this
-/// process is affected, and only while it runs.
-fn fine_timer() {
-    #[cfg(windows)]
-    // SAFETY: takes a number of milliseconds and nothing else.
-    unsafe {
-        windows_sys::Win32::Media::timeBeginPeriod(1);
-    }
-}
-
 fn run(path: &str, apk: Option<&str>) -> Result<(), String> {
     let file = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
     let mut canary = [0u8; 8];
@@ -137,10 +127,11 @@ fn run(path: &str, apk: Option<&str>) -> Result<(), String> {
         unsafe_fp: UNSAFE_FP_INACCURATE_NAN,
         ..Options::default()
     });
-    fine_timer();
+    timer::fine();
     if timings {
         perf::start(rt.clone());
     }
+    perf::watch();
     rt.set_syscall_handler(libc::raw_syscall());
 
     let mut table = guest::Table::new(&rt, canary);

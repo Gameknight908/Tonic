@@ -30,6 +30,9 @@ mod shaders;
 #[cfg(windows)]
 mod start;
 #[cfg(windows)]
+#[path = "../../../../shared/timer.rs"]
+mod timer;
+#[cfg(windows)]
 mod web;
 // Linked for the C++ that uses SDL.
 #[cfg(windows)]

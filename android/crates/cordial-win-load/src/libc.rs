@@ -527,6 +527,17 @@ const PROPERTIES: &[(&str, &str)] = &[
 /// Bytes of memory the guest is told the machine has.
 const MEMORY: u64 = 8 << 30;
 
+/// Prints a line the first time only. The engine asks for some things it is
+/// refused thousands of times, which buried the rest of the log.
+pub(crate) fn say_once(line: String) {
+    static SAID: std::sync::Mutex<Option<std::collections::HashSet<String>>> = std::sync::Mutex::new(None);
+    let Ok(mut said) = SAID.lock() else { return };
+    let said = said.get_or_insert_default();
+    if said.len() < 2000 && said.insert(line.clone()) {
+        println!("{line}");
+    }
+}
+
 fn process(name: &str) -> Option<Handler> {
     match name {
         "__errno" => simple(|_| guest::errno_address()),
@@ -591,7 +602,7 @@ fn process(name: &str) -> Option<Handler> {
             }
         }),
         "getenv" => simple(|c| {
-            println!("getenv({}) -> unset", text(c.x(0)));
+            say_once(format!("getenv({}) -> unset", text(c.x(0))));
             0
         }),
         "__system_property_get" => simple(|c| {

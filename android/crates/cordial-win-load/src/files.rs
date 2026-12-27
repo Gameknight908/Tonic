@@ -102,7 +102,7 @@ fn virtual_file(path: &str) -> Option<Vec<u8>> {
 pub fn open(path: &str, flags: u64) -> Result<i32, i32> {
     let found = open_quietly(path, flags);
     if let Err(e) = found {
-        println!("open {path} -> errno {e}");
+        crate::libc::say_once(format!("open {path} -> errno {e}"));
     }
     found
 }

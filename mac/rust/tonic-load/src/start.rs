@@ -95,6 +95,7 @@ fn load(folder: &Folder, program: &str, run: bool) -> ! {
     // Before the renderer check below loads Vulkan's driver and LLVM.
     tonic_host::slots::reserve();
     tonic_host::report::watch_for_faults();
+    crate::timer::fine();
     tonic_host::report::name_imports_with(|address| unsafe { tonic_import_name(address) });
     let c = |s: &str| CString::new(s).expect("path holds a NUL byte");
     // Mac libraries shipped beside this program, such as libc++.

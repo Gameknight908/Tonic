@@ -255,6 +255,11 @@ pub fn run(e: &Engine, time: Duration, closed: &str) {
                 crate::game::resized(e);
             }
         }
+        // A web page the engine asked for, shown with the engine's cookies.
+        #[cfg(windows)]
+        if let Some((address, agent)) = crate::webpage::take_asked() {
+            crate::webpage::open_with(address, agent, session::page_cookies(e));
+        }
         show(text.follow(e));
         crate::game::tick(e);
         if flushed.elapsed() > Duration::from_secs(10) {

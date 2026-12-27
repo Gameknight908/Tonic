@@ -11,7 +11,10 @@ use std::time::Instant;
 use windows_sys::Win32::System::Diagnostics::Debug::{
     AddVectoredExceptionHandler, EXCEPTION_CONTINUE_EXECUTION, EXCEPTION_CONTINUE_SEARCH, EXCEPTION_POINTERS, ReadProcessMemory, SetUnhandledExceptionFilter,
 };
-use windows_sys::Win32::System::LibraryLoader::GetModuleHandleA;
+use windows_sys::Win32::System::LibraryLoader::{
+    GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, GetModuleFileNameW,
+    GetModuleHandleA, GetModuleHandleExW,
+};
 use windows_sys::Win32::System::Memory::{MEMORY_BASIC_INFORMATION, VirtualQuery};
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetCurrentThreadId, GetCurrentThreadStackLimits};
 
@@ -29,7 +32,23 @@ fn place(address: u64) -> String {
         .iter()
         .filter(|(base, _)| *base <= address && address - *base < 0x2000_0000)
         .max_by_key(|(base, _)| *base)
-        .map_or_else(|| format!("{address:#x}"), |(base, name)| format!("{name}+{:#x}", address - base))
+        .map_or_else(|| windows_place(address), |(base, name)| format!("{name}+{:#x}", address - base))
+}
+
+/// An address outside the Mac images, named by the DLL that holds it, so that
+/// a crash in a driver or in Fizz says whose it was.
+fn windows_place(address: u64) -> String {
+    let mut module = std::ptr::null_mut();
+    let how = GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT;
+    if unsafe { GetModuleHandleExW(how, address as *const u16, &mut module) } == 0 {
+        return format!("{address:#x}");
+    }
+    let mut path = [0u16; 1024];
+    let n = unsafe { GetModuleFileNameW(module, path.as_mut_ptr(), path.len() as u32) } as usize;
+    let path = String::from_utf16_lossy(&path[..n.min(path.len())]);
+    // The file's name only: its folder can name the Windows account.
+    let name = path.rsplit('\\').next().unwrap_or_default();
+    format!("{name}+{:#x}", address - module as u64)
 }
 
 #[unsafe(no_mangle)]

@@ -97,8 +97,39 @@ pub fn page_user_agent(engine: &str) -> Option<String> {
     })
 }
 
+/// The engine's cookies a web view gets, and whether the page's own script
+/// must not see them: the sign-in, then the three that name this device.
+const PAGE_COOKIES: [(&str, bool); 4] = [
+    (".ROBLOSECURITY", true),
+    ("RBXEventTrackerV2", false),
+    ("GuestData", false),
+    ("RBXAppDeviceIdentifier", true),
+];
+
+/// [`PAGE_COOKIES`] out of `name=value; ...` jars, the first of each name. As
+/// upstream (`extract_device_cookies`): Android copies these into its web view,
+/// and without them the page makes up a second device, so a security check is
+/// answered by a different device from the one signing in. Values that could
+/// not go in a header are left out. None is ever printed.
+pub fn page_cookies(jars: &[String]) -> Vec<(&'static str, String, bool)> {
+    let pairs: Vec<(&str, &str)> =
+        jars.iter().flat_map(|jar| jar.split(';')).filter_map(|p| p.trim().split_once('=')).collect();
+    PAGE_COOKIES
+        .iter()
+        .filter_map(|&(name, hidden)| {
+            let usable = |v: &str| {
+                !v.is_empty()
+                    && v.len() <= 4096
+                    && v.bytes().all(|b| (b' '..=b'~').contains(&b) && !matches!(b, b'"' | b',' | b';' | b'\\'))
+            };
+            let (_, value) = pairs.iter().find(|(n, v)| *n == name && usable(v))?;
+            Some((name, (*value).to_owned(), hidden))
+        })
+        .collect()
+}
+
 #[cfg(windows)]
-pub use window::{close, open, tick};
+pub use window::{close, open, open_with, take_asked, tick};
 
 #[cfg(windows)]
 mod window {
@@ -116,6 +147,7 @@ mod window {
         AdjustWindowRect, CreateWindowExW, DefWindowProcW, DestroyWindow, LoadCursorW, RegisterClassW, ShowWindow,
         CW_USEDEFAULT, IDC_ARROW, SW_SHOW, WM_CLOSE, WNDCLASSW, WS_OVERLAPPEDWINDOW,
     };
+    use wry::cookie::Cookie;
     use wry::{NewWindowResponse, WebContext, WebView, WebViewBuilder};
 
     use super::is_roblox_page;
@@ -137,7 +169,10 @@ mod window {
   Object.defineProperty(window, "__globalRobloxAndroidBridge__", { value: bridge, enumerable: true });
 })();"#;
 
-    static WANTED: Mutex<Option<(String, String)>> = Mutex::new(None);
+    /// A page asked for, waiting for the app's cookies.
+    static ASKED: Mutex<Option<(String, String)>> = Mutex::new(None);
+    type Wanted = (String, String, Vec<(&'static str, String, bool)>);
+    static WANTED: Mutex<Option<Wanted>> = Mutex::new(None);
     static CLOSING: AtomicBool = AtomicBool::new(false);
 
     struct Page {
@@ -155,12 +190,31 @@ mod window {
 
     /// Ask for the page. Any thread.
     pub fn open(address: String, agent: String) {
+        if let Ok(mut a) = ASKED.lock() {
+            *a = Some((address, agent));
+        }
+    }
+
+    /// The address and agent of a page asked for since the last call. Whoever
+    /// can ask the engine for its cookies takes it on to [`open_with`].
+    pub fn take_asked() -> Option<(String, String)> {
+        ASKED.lock().ok().and_then(|mut a| a.take())
+    }
+
+    pub fn open_with(address: String, agent: String, cookies: Vec<(&'static str, String, bool)>) {
         if let Ok(mut w) = WANTED.lock() {
-            *w = Some((address, agent));
+            *w = Some((address, agent, cookies));
         }
     }
 
     pub fn close() {
+        // One not shown yet is not to be shown after all.
+        if let Ok(mut a) = ASKED.lock() {
+            *a = None;
+        }
+        if let Ok(mut w) = WANTED.lock() {
+            *w = None;
+        }
         CLOSING.store(true, Ordering::Release);
     }
 
@@ -219,17 +273,24 @@ mod window {
         }
     }
 
-    fn make(address: &str, agent: &str, send: &std::sync::mpsc::Sender<Input>) -> Result<Page, String> {
+    fn make(
+        address: &str,
+        agent: &str,
+        cookies: &[(&'static str, String, bool)],
+        send: &std::sync::mpsc::Sender<Input>,
+    ) -> Result<Page, String> {
         let window = make_window().ok_or("could not open a window")?;
         let mut context = Box::new(WebContext::new(Some(crate::paths::own_dir().join("webview"))));
         let answers: Arc<Mutex<Vec<(String, bool)>>> = Arc::default();
         let (to_engine, to_page) = (send.clone(), answers.clone());
         let view = WebViewBuilder::new_with_web_context(&mut context)
-            .with_url(address)
             .with_user_agent(agent)
             .with_initialization_script(BRIDGE)
             .with_navigation_handler(|to| is_roblox_page(&to) || to == "about:blank")
-            .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
+            .with_new_window_req_handler(|_, _| {
+                println!("web page: a new window was refused");
+                NewWindowResponse::Deny
+            })
             .with_ipc_handler(move |request| {
                 // Only Roblox's own page may speak to the app.
                 if !is_roblox_page(&request.uri().to_string()) || request.body().len() > 64 * 1024 {
@@ -237,6 +298,11 @@ mod window {
                 }
                 let command = request.body();
                 let _ = to_engine.send(Input::Page(command.clone()));
+                // The event's name only: the rest can name the account.
+                match parse_captcha_event(command) {
+                    Some(event) => println!("web page: {}", event.kind.name()),
+                    None => println!("web page: a message to the app"),
+                }
                 // The page waits to be answered before it counts as passed.
                 if let Some(event) = parse_captcha_event(command) {
                     if let (Some(script), Ok(mut q)) = (callback_script(&event.callback_id), to_page.lock()) {
@@ -250,7 +316,27 @@ mod window {
                 unsafe { DestroyWindow(window) };
                 format!("could not show the page (is Microsoft Edge WebView2 installed?): {e}")
             })?;
-        Ok(Page { window, view, _context: context, answers })
+        // Before the first request, so the page starts as the device the app is.
+        let mut given = 0;
+        for (name, value, hidden) in cookies {
+            let cookie = Cookie::build((*name, value.as_str()))
+                .domain(".roblox.com")
+                .path("/")
+                .secure(true)
+                .http_only(*hidden)
+                .build();
+            match view.set_cookie(&cookie) {
+                Ok(()) => given += 1,
+                Err(e) => println!("web page: the {name} cookie could not be set: {e}"),
+            }
+        }
+        println!("web page: {given} of the app's cookies given to it");
+        let page = Page { window, view, _context: context, answers };
+        if let Err(e) = page.view.load_url(address) {
+            drop_page(page);
+            return Err(format!("could not load the page: {e}"));
+        }
+        Ok(page)
     }
 
     fn drop_page(page: Page) {
@@ -263,12 +349,12 @@ mod window {
     /// The window thread's share: called between its messages.
     pub fn tick(send: &std::sync::mpsc::Sender<Input>) {
         let wanted = WANTED.lock().ok().and_then(|mut w| w.take());
-        if let Some((address, agent)) = wanted {
+        if let Some((address, agent, cookies)) = wanted {
             if let Some(old) = PAGE.with(|p| p.borrow_mut().take()) {
                 drop_page(old);
             }
             CLOSING.store(false, Ordering::Release);
-            match make(&address, &agent, send) {
+            match make(&address, &agent, &cookies, send) {
                 Ok(page) => PAGE.with(|p| *p.borrow_mut() = Some(page)),
                 Err(e) => {
                     println!("web page: {e}");
@@ -315,6 +401,22 @@ mod tests {
         ] {
             assert!(!is_roblox_page(no), "{no}");
         }
+    }
+
+    #[test]
+    fn the_page_gets_the_apps_cookies() {
+        let jars = [
+            "other=1; GuestData=UserID=-5; RBXAppDeviceIdentifier=".to_owned(),
+            "GuestData=UserID=-9; RBXEventTrackerV2=CreateDate=1/2 3; .ROBLOSECURITY=a,b".to_owned(),
+        ];
+        let got = page_cookies(&jars);
+        assert_eq!(
+            got,
+            vec![
+                ("RBXEventTrackerV2", "CreateDate=1/2 3".to_owned(), false),
+                ("GuestData", "UserID=-5".to_owned(), false),
+            ]
+        );
     }
 
     #[test]

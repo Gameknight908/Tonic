@@ -192,6 +192,18 @@ pub fn restore(e: &Engine) {
     }
 }
 
+/// What a web view is to be given of the engine's cookies.
+#[cfg(windows)]
+pub fn page_cookies(e: &Engine) -> Vec<(&'static str, String, bool)> {
+    let jars: Vec<String> = SEED_HOSTS
+        .iter()
+        .chain(&["www.roblox.com"])
+        .filter_map(|host| e.cookies_for(host).ok())
+        .map(|jar| settable(&jar))
+        .collect();
+    crate::webpage::page_cookies(&jars)
+}
+
 /// Saves the engine's cookies if they changed. An empty jar saves nothing.
 pub fn flush(e: &Engine, last: &mut String) {
     let mut hosts: BTreeSet<String> = SEED_HOSTS.iter().map(|h| (*h).to_owned()).collect();

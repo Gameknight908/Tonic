@@ -1,5 +1,6 @@
 use super::*;
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn serve(
     mut proc: PluginProc,
     mut broker: Broker,
@@ -8,6 +9,7 @@ pub(super) fn serve(
     plugin_dir: PathBuf,
     declared: Vec<preferences::Declaration>,
     grants_path: PathBuf,
+    ceiling: Option<BTreeSet<Capability>>,
 ) {
     let id = proc.id.clone();
     // One Discord connection for the plugin's whole run, so a plugin setting
@@ -18,17 +20,21 @@ pub(super) fn serve(
     let denials_path = denials::path_in(store.profile_dir());
     // See `note_denial`.
     let mut denied_already: BTreeSet<Capability> = BTreeSet::new();
-    while let Some(req) = proc.next_request() {
-        let req = match req {
-            Ok(r) => r,
-            Err(e) => {
+    let started = std::time::Instant::now();
+    let mut changed_overlay = false;
+    let finished = loop {
+        let req = match proc.next_request() {
+            Some(Ok(r)) => r,
+            Some(Err(e)) => {
                 tracing::warn!(target: "plugins", "plugin {id}: sent something unreadable ({e})");
-                break;
+                break false;
             }
+            None => break proc.finished(),
         };
+        changed_overlay |= req.method == "assets.override";
         // Reread before deciding, so a grant written between two requests is in
         // force for the second.
-        refresh_grant(&grants_path, &id, &mut broker, &shared, &mut grants_seen);
+        refresh_grant(&grants_path, &id, ceiling.as_ref(), &mut broker, &shared, &mut grants_seen);
         let auth = authorise(&mut broker, &id, &req);
         if let Err(Response::Denied { capability, .. }) = &auth {
             note_denial(&mut denied_already, &denials_path, &id, capability);
@@ -37,23 +43,37 @@ pub(super) fn serve(
             Err(refusal) => refusal,
             Ok(()) => dispatch(&id, &req, &store, &mut presence, &shared, &plugin_dir, &declared),
         };
+        // It may have ended without waiting for the answer.
         if proc.reply(&response).is_err() {
-            break;
+            break proc.finished();
         }
-    }
-    // The plugin is gone, so nothing may still reach it. An asset overlay it
-    // registered just stops being consulted (ADR-010).
+    };
+    // First, or a tick in between would find it wanted, not running and with
+    // nothing against starting it.
+    note_ended(&shared, &id, finished, started.elapsed(), &cordial_plugins::health::path_in(store.profile_dir()));
+    // The plugin is gone, so nothing may still reach it.
     shared.writers.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
     // And its core-event queue: dropping the `Pump` closes its channel and ends
     // its thread.
     shared.listeners.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
+    shared.events.lock().unwrap_or_else(|e| e.into_inner()).unsubscribe(&id);
+    // An overlay it registered stops being consulted (ADR-010). The one it ships
+    // needs only that the plugin is switched on, so it stays or comes back. Before
+    // `running`, or a replacement's own registration could be undone here.
+    let shipped = plugin_dir.join("overlay");
+    if !shipped.is_dir() || !enabled_in_profile(store.profile_dir(), &id) {
+        env().unregister_overlay(&id);
+    } else if changed_overlay {
+        if let Err(e) = env().register_overlay(&id, shipped) {
+            tracing::warn!(target: "plugins", "plugin {id}: overlay/ not applied again: {e}");
+        }
+    }
     // And the reconciler's record. `stop_one` waits for this removal before a
     // restart spawns the replacement. Removed here so that a plugin exiting on
     // its own takes the same path as a killed one.
     shared.running.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
     // And any outstanding-kill marker: the plugin is provably gone.
     shared.stopping.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
-    env().unregister_overlay(&id);
     proc.kill();
 }
 
@@ -75,9 +95,13 @@ pub(super) fn note_denial(seen: &mut BTreeSet<Capability>, path: &Path, id: &str
 ///
 /// **Both snapshots must be updated.** `broker` gates the plugin's calls and
 /// `Listener::granted` what `publish_core` sends it.
+///
+/// `ceiling` is what an updated plugin's manifest asks for. The file still holds what the old
+/// version was granted, so without it the first call undid ADR-038's narrowing.
 pub(super) fn refresh_grant(
     grants_path: &Path,
     id: &str,
+    ceiling: Option<&BTreeSet<Capability>>,
     broker: &mut Broker,
     shared: &Shared,
     last_seen: &mut Option<std::time::SystemTime>,
@@ -87,7 +111,10 @@ pub(super) fn refresh_grant(
         return;
     }
     *last_seen = modified;
-    let granted = grants::load(grants_path).get(id).cloned().unwrap_or_default();
+    let mut granted = grants::load(grants_path).get(id).cloned().unwrap_or_default();
+    if let Some(ceiling) = ceiling {
+        granted = cordial_plugins::reconcile::intersect_for_restart(&granted, ceiling);
+    }
     broker.grant(id, granted.clone());
     if let Some(listener) = shared.listeners.lock().unwrap_or_else(|e| e.into_inner()).get_mut(id) {
         listener.granted = granted;

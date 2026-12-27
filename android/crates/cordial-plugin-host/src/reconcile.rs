@@ -170,14 +170,19 @@ pub(super) fn reconcile_tick_with(
                 // `diff` says `Start` for every wanted plugin not running, one that
                 // just failed included, so retry only when what the record
                 // holds has changed.
-                let retry = shared
-                    .blocked
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .get(&id)
-                    .is_none_or(|e| e.blocked.allows_retry(want, &mut runtime_present, (hooks.now)()));
+                let (retry, files_changed) =
+                    shared.blocked.lock().unwrap_or_else(|e| e.into_inner()).get(&id).map_or((true, false), |e| {
+                        let retry = e.blocked.allows_retry(want, &mut runtime_present, (hooks.now)());
+                        (retry, e.blocked.files_changed(want))
+                    });
                 if !retry {
                     continue;
+                }
+                // Updated after it had ended, so no tick saw the `Restart`. Without
+                // this a plugin could exit just before its update and keep the raw
+                // grant.
+                if files_changed {
+                    shared.updating.lock().unwrap_or_else(|e| e.into_inner()).insert(id.clone());
                 }
                 // An updated plugin that is being brought back up gets what
                 // a restart would have given it, not the raw entry -- see
@@ -232,13 +237,33 @@ pub(super) fn reconcile_tick_with(
                 settle(shared, want, outcome, false, (hooks.now)(), hooks.say);
             }
             cordial_plugins::reconcile::Change::Regrant => {
-                // No action: `refresh_grant` picks the grant up on the plugin's
-                // next request. Logged in case it is idle.
+                // `refresh_grant` picks the grant up on the plugin's next request,
+                // which an idle one may never make.
+                if let Some(want) = desired.get(&id) {
+                    regrant(&id, &want.granted, shared);
+                }
                 (hooks.say)(&format!("  plugin {id}: capability grant changed; already in effect for its next call"));
             }
         }
     }
     announce_waiting(shared, hooks.say);
+}
+
+/// Record a running plugin's new grant, or every later tick would report it
+/// again, and apply it to the events it is sent.
+fn regrant(id: &str, granted: &BTreeSet<Capability>, shared: &Shared) {
+    let effective = {
+        let mut running = shared.running.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(plugin) = running.get_mut(id) else { return };
+        plugin.snapshot.granted = granted.clone();
+        match &plugin.ceiling {
+            Some(ceiling) => cordial_plugins::reconcile::intersect_for_restart(granted, ceiling),
+            None => granted.clone(),
+        }
+    };
+    if let Some(listener) = shared.listeners.lock().unwrap_or_else(|e| e.into_inner()).get_mut(id) {
+        listener.granted = effective;
+    }
 }
 
 /// Kill `id`'s process group and wait briefly for its serving thread's teardown.

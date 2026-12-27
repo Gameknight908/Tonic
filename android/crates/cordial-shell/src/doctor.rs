@@ -890,7 +890,7 @@ pub fn gamemode(bus: Option<&zbus::Connection>) -> Check {
 /// Which desktop entry the browser's Play button opens. `xdg-mime` when
 /// installed, since it knows each desktop's lookup order; otherwise
 /// `mimeapps.list`.
-fn browser_handler(in_flatpak: bool) -> Check {
+pub fn browser_handler(in_flatpak: bool) -> Check {
     let answer = std::process::Command::new("xdg-mime")
         .args(["query", "default", "x-scheme-handler/roblox-player"])
         .output()
@@ -1251,6 +1251,7 @@ mod tests {
             driver_info: None,
             driver_version: 1 << 22,
             api_version: (1 << 22) | (3 << 12),
+            pci: None,
         }
     }
 

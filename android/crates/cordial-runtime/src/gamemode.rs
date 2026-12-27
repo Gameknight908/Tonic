@@ -8,6 +8,7 @@
 use std::sync::mpsc;
 use std::sync::Mutex;
 use std::time::Duration;
+use tracing::Level;
 
 const SERVICE: &str = "com.feralinteractive.GameMode";
 const OBJECT: &str = "/com/feralinteractive/GameMode";
@@ -24,12 +25,26 @@ fn connection() -> Option<&'static zbus::Connection> {
     CONNECTION.get_or_init(|| cordial_bus::session().ok()).as_ref()
 }
 
+/// Service, object and interface to ask. In a Flatpak our pid is the sandbox's,
+/// which to gamemoded names some other process on the host, so the request goes
+/// to the portal, which translates it. There is no fallback to the direct call
+/// there: it could tune a stranger. The portal route is INFERRED, not run in a
+/// Flatpak.
+fn destination(sandboxed: bool) -> (&'static str, &'static str, &'static str) {
+    if sandboxed {
+        ("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", "org.freedesktop.portal.GameMode")
+    } else {
+        (SERVICE, OBJECT, SERVICE)
+    }
+}
+
 /// gamemoded answers a successful method call with `-1` (pid refused) or `-2`
 /// (already registered), so read the reply.
 fn call_daemon(method: &str) -> Result<i32, String> {
     let conn = connection().ok_or_else(|| "no session bus".to_string())?;
     let pid = std::process::id() as i32;
-    cordial_bus::call(conn, SERVICE, OBJECT, SERVICE, method, &(pid,)).map_err(|e| e.to_string())
+    let (service, object, interface) = destination(cordial_plugins::sandbox::in_flatpak());
+    cordial_bus::call(conn, service, object, interface, method, &(pid,)).map_err(|e| e.to_string())
 }
 
 /// What this process has asked of gamemoded, and what it was told.
@@ -66,19 +81,41 @@ fn enabled_for(v: Option<&str>) -> bool {
     !matches!(v.map(str::trim), Some("0" | "off" | "false" | "no"))
 }
 
+/// CPU threads the calling thread may run on. gamemoded pins all alike.
+fn cpus() -> usize {
+    std::thread::available_parallelism().map_or(1, |n| n.get())
+}
+
+/// Warned about at or below this. gamemoded will not pin below four, so four is
+/// the worst it does: two cores and their siblings.
+const FEW_CPUS: usize = 4;
+
+/// What to say when registering left fewer CPU threads than there were.
+fn limit_notice(before: usize, after: usize) -> Option<(Level, String)> {
+    if after >= before {
+        return None;
+    }
+    let level = if after <= FEW_CPUS { Level::WARN } else { Level::INFO };
+    let line =
+        format!("GameMode limits Roblox to {after} of {before} CPU threads (pin_cores or park_cores in gamemode.ini)");
+    Some((level, line))
+}
+
 /// Ask gamemoded for what `want` says, if not already so: the one place for
-/// startup, teardown and live changes. `call` is faked in tests. Returns what to
-/// say, or `None`.
+/// startup, teardown and live changes. `call` and `cpus` are faked in tests.
+/// Returns what to say, or `None`.
 fn reconcile(
     st: &mut State,
     want: bool,
     call: &dyn Fn(&str) -> Result<i32, String>,
+    cpus: &dyn Fn() -> usize,
     say: &dyn Fn(String),
 ) -> Option<String> {
     if want == st.registered {
         return None;
     }
     if want {
+        let before = cpus();
         match call("RegisterGame") {
             Ok(0) => {
                 st.registered = true;
@@ -87,6 +124,12 @@ fn reconcile(
                      GPU performance profile, screensaver inhibited",
                     std::process::id()
                 ));
+                // gamemoded has set the affinity by the time it replies.
+                match limit_notice(before, cpus()) {
+                    Some((Level::WARN, line)) => tracing::warn!(target: "gamemode", "{line}"),
+                    Some((_, line)) => say(line),
+                    None => {}
+                }
                 None
             }
             // Said plainly rather than folded into the error path below. A
@@ -144,7 +187,7 @@ pub fn register() {
         tracing::info!(target: "gamemode", "off (CORDIAL_GAMEMODE=0)");
         return;
     }
-    reconcile(&mut st, true, &call_daemon, &print);
+    reconcile(&mut st, true, &call_daemon, &cpus, &print);
 }
 
 /// Teardown: withdraw the registration now, rather than leaving the governor
@@ -152,7 +195,7 @@ pub fn register() {
 pub fn unregister() {
     let mut st = state();
     // `enabled` is left alone: this is the process ending, not a choice.
-    reconcile(&mut st, false, &call_daemon, &print);
+    reconcile(&mut st, false, &call_daemon, &cpus, &print);
 }
 
 /// The setting as it stands, for the live `get` reply.
@@ -199,7 +242,7 @@ fn set_enabled_with(
         // Decided under the lock, from the wish as it stands now, so a flip that
         // overtook this one is honoured rather than undone by it.
         let want = st.enabled.unwrap_or(on);
-        let note = reconcile(&mut st, want, &call, &print);
+        let note = reconcile(&mut st, want, &call, &cpus, &print);
         let _ = tx.send(note);
     });
     if spawned.is_err() {
@@ -214,7 +257,7 @@ fn set_enabled_with(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
 
     /// A daemon that records what it was asked and answers from a script.
     struct Fake {
@@ -240,18 +283,22 @@ mod tests {
 
     fn quiet(_: String) {}
 
+    fn all() -> usize {
+        12
+    }
+
     #[test]
     fn turning_it_on_registers_once_and_turning_it_off_unregisters_once() {
         let d = Fake::new(Ok(0));
         let mut st = fresh();
-        assert_eq!(reconcile(&mut st, true, &|m| d.call(m), &quiet), None);
+        assert_eq!(reconcile(&mut st, true, &|m| d.call(m), &all, &quiet), None);
         assert!(st.registered);
         // Already registered: asking again must not call the daemon, which
         // answers -2 to a pid it already has.
-        assert_eq!(reconcile(&mut st, true, &|m| d.call(m), &quiet), None);
-        assert_eq!(reconcile(&mut st, false, &|m| d.call(m), &quiet), None);
+        assert_eq!(reconcile(&mut st, true, &|m| d.call(m), &all, &quiet), None);
+        assert_eq!(reconcile(&mut st, false, &|m| d.call(m), &all, &quiet), None);
         assert!(!st.registered);
-        assert_eq!(reconcile(&mut st, false, &|m| d.call(m), &quiet), None);
+        assert_eq!(reconcile(&mut st, false, &|m| d.call(m), &all, &quiet), None);
         assert_eq!(d.calls(), vec!["RegisterGame", "UnregisterGame"]);
     }
 
@@ -259,16 +306,16 @@ mod tests {
     fn a_daemon_that_declines_or_is_absent_leaves_us_unregistered_and_says_so() {
         let mut st = fresh();
         let declined = Fake::new(Ok(-1));
-        let note = reconcile(&mut st, true, &|m| declined.call(m), &quiet).expect("a note");
+        let note = reconcile(&mut st, true, &|m| declined.call(m), &all, &quiet).expect("a note");
         assert!(note.contains("declined") && note.contains("-1"), "{note}");
         assert!(!st.registered);
 
         let absent = Fake::new(Err("no session bus".into()));
-        let note = reconcile(&mut st, true, &|m| absent.call(m), &quiet).expect("a note");
+        let note = reconcile(&mut st, true, &|m| absent.call(m), &all, &quiet).expect("a note");
         assert!(note.contains("not available"), "{note}");
         assert!(!st.registered);
         // And so turning it off has nothing to withdraw: no call is made.
-        assert_eq!(reconcile(&mut st, false, &|m| absent.call(m), &quiet), None);
+        assert_eq!(reconcile(&mut st, false, &|m| absent.call(m), &all, &quiet), None);
         assert_eq!(absent.calls(), vec!["RegisterGame"]);
     }
 
@@ -277,9 +324,28 @@ mod tests {
         let mut st = fresh();
         st.registered = true;
         let d = Fake::new(Ok(-1));
-        let note = reconcile(&mut st, false, &|m| d.call(m), &quiet).expect("a note");
+        let note = reconcile(&mut st, false, &|m| d.call(m), &all, &quiet).expect("a note");
         assert!(note.contains("UnregisterGame returned -1"));
         assert!(!st.registered, "retrying a call the daemon refused would never end");
+    }
+
+    #[test]
+    fn a_registration_that_leaves_fewer_cpus_says_how_many() {
+        let (cpus, said) = (Cell::new(12), RefCell::new(Vec::<String>::new()));
+        let pinning = |_: &str| {
+            cpus.set(8);
+            Ok(0)
+        };
+        reconcile(&mut fresh(), true, &pinning, &|| cpus.get(), &|line| said.borrow_mut().push(line));
+        assert!(said.borrow().iter().any(|l| l.contains("8 of 12 CPU threads")), "{:?}", said.borrow());
+    }
+
+    #[test]
+    fn only_a_shrink_is_reported_and_a_small_remainder_is_a_warning() {
+        assert_eq!(limit_notice(12, 12), None);
+        assert_eq!(limit_notice(2, 4), None);
+        assert_eq!(limit_notice(12, 8).map(|n| n.0), Some(Level::INFO));
+        assert_eq!(limit_notice(12, 4).map(|n| n.0), Some(Level::WARN));
     }
 
     #[test]
@@ -290,6 +356,17 @@ mod tests {
         for off in ["0", "off", "false", "no", " 0 "] {
             assert!(!enabled_for(Some(off)), "{off:?}");
         }
+    }
+
+    /// A Flatpak's pid is the sandbox's, and names another process to gamemoded;
+    /// only the portal translates it.
+    #[test]
+    fn a_sandbox_asks_the_portal_and_a_host_asks_gamemoded() {
+        assert_eq!(
+            destination(true),
+            ("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", "org.freedesktop.portal.GameMode")
+        );
+        assert_eq!(destination(false), (SERVICE, OBJECT, SERVICE));
     }
 
     use super::TEST_GUARD as GLOBALS;
@@ -373,19 +450,20 @@ mod tests {
     #[ignore = "needs gamemoded on the session bus; briefly raises the CPU governor"]
     fn against_the_real_daemon_a_live_change_registers_and_withdraws_this_process() {
         let _g = GLOBALS.lock().unwrap_or_else(|e| e.into_inner());
+        cordial_log::init(false);
         *state() = State { enabled: Some(false), registered: false, started: true };
         let before = status().expect("gamemoded must answer QueryStatus");
-        println!("status before: {before}");
+        println!("status before: {before}, CPU threads: {}", cpus());
         assert_ne!(before, 2, "this process must not start out registered");
 
         assert_eq!(set_enabled(true), None, "gamemoded should have said yes");
         let during = status().unwrap();
-        println!("status after enabling: {during}");
+        println!("status after enabling: {during}, CPU threads: {}", cpus());
         assert_eq!(during, 2, "gamemoded does not list this process as registered");
 
         assert_eq!(set_enabled(false), None);
         let after = status().unwrap();
-        println!("status after disabling: {after}");
+        println!("status after disabling: {after}, CPU threads: {}", cpus());
         assert_ne!(after, 2, "gamemoded still lists this process as registered");
         *state() = State { enabled: None, registered: false, started: false };
     }

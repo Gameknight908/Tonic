@@ -33,6 +33,7 @@
 extern "C" void cordial_note_game_loaded(long long place_id);
 extern "C" void cordial_note_app_loaded(void);
 extern "C" void cordial_note_experience_start(void);
+extern "C" void cordial_note_experience_stop(void);
 extern "C" void cordial_note_home_ready(void);
 extern "C" void cordial_note_flags_failed(void);
 
@@ -124,9 +125,11 @@ std::shared_ptr<Insets> cordial_make_zero_insets(ENV* env);
 
 /// Which device identity Cordial presents to the engine and to roblox.com.
 ///
-/// `pc-windows-11` is the default. `android-tablet` alone asserts a mobile form
-/// factor (`InitParams.isTablet`), so it is the one for mobile-tier defaults.
-/// `roblox-app` claims to be the Roblox app and no form factor. `MetaQuest` is
+/// `roblox-app` is the default: it claims to be the Roblox app and no form
+/// factor. The default used to be `pc-windows-11`, which contradicted the Android
+/// User-Agent a sign-in check's window has to send (ADR-063). `android-tablet`
+/// alone asserts a mobile form factor (`InitParams.isTablet`), so it is the one
+/// for mobile-tier defaults. `MetaQuest` is
 /// the Quest build behind an OpenXR session, chosen by `cordial-run
 /// --guest-arm64`; under the PC identity a game asking `VREnabled` got false.
 ///
@@ -136,20 +139,19 @@ std::shared_ptr<Insets> cordial_make_zero_insets(ENV* env);
 ///
 /// The accepted spellings must match `DeviceProfile::parse` in
 /// `crates/cordial-runtime/src/flags.rs`, **including what an unrecognised value
-/// does** (fall back to `pc-windows-11` and say so), or the log reports one
+/// does** (fall back to `roblox-app` and say so), or the log reports one
 /// identity while the engine is sent another.
 enum class DeviceIdentity { RobloxApp, AndroidTablet, PcWindows11, MetaQuest };
 
 static DeviceIdentity device_identity() {
     static const DeviceIdentity v = [] {
         const char* e = getenv("CORDIAL_DEVICE_PROFILE");
-        if (!e) return DeviceIdentity::PcWindows11;
+        if (!e) return DeviceIdentity::RobloxApp;
         std::string s(e);
         for (char& c : s) c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
         while (!s.empty() && isspace(static_cast<unsigned char>(s.front()))) s.erase(s.begin());
         while (!s.empty() && isspace(static_cast<unsigned char>(s.back()))) s.pop_back();
-        if (s.empty()) return DeviceIdentity::PcWindows11;
-        if (s == "roblox-app" || s == "app" || s == "roblox") {
+        if (s.empty() || s == "roblox-app" || s == "app" || s == "roblox") {
             return DeviceIdentity::RobloxApp;
         }
         if (s == "android-tablet" || s == "android" || s == "tablet") {
@@ -165,9 +167,9 @@ static DeviceIdentity device_identity() {
         // reaches the engine and a run of the client alone has to show it.
         cordial_logf(CORDIAL_LOG_WARN, "cordial",
                 "CORDIAL_DEVICE_PROFILE=\"%s\" is not a device profile; using "
-                "pc-windows-11. Known: roblox-app, android-tablet, pc-windows-11, meta-quest",
+                "roblox-app. Known: roblox-app, android-tablet, pc-windows-11, meta-quest",
                 e);
-        return DeviceIdentity::PcWindows11;
+        return DeviceIdentity::RobloxApp;
     }();
     return v;
 }
@@ -986,9 +988,10 @@ public:
     static void onMotionEventListening(ENV*, Object*, std::shared_ptr<String> s) {
         cordial_logf(CORDIAL_LOG_DEBUG, "roblox", "motion event listening: %s", s ? s->c_str() : "");
     }
-    static void onExperienceStop(ENV*, Object*, jdouble seconds) {
+    static void onExperienceStop(ENV*, Object*, jdouble milliseconds) {
         cordial_logf(CORDIAL_LOG_INFO, "roblox", "experience stop (%.3f s)",
-                static_cast<double>(seconds));
+                static_cast<double>(milliseconds) / 1000.0);
+        cordial_note_experience_stop();
     }
     static void setAppUpgradeStatus(ENV*, Object*, jint status, jint flags,
                                     std::shared_ptr<String> a, std::shared_ptr<String> b) {
@@ -1644,6 +1647,11 @@ void register_init_params_classes(ENV* env) {
 }
 
 } // namespace cordial
+
+/// Test seam: the engine's experience-stop callback, as jnivm would call it.
+extern "C" void cordial_test_experience_stop(double milliseconds) {
+    cordial::NativeHelper::onExperienceStop(nullptr, nullptr, milliseconds);
+}
 
 extern "C" {
 

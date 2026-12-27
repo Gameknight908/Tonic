@@ -16,6 +16,8 @@ use crate::shell_config::{self, ShellConfig};
 use cordial_shell::settings_table::{setting, Applies};
 
 mod fastflags;
+mod flag_list;
+mod flag_presets;
 mod frame_rate;
 mod general;
 mod page_names;
@@ -106,6 +108,13 @@ fn save_combo(
     });
 }
 
+/// A toast quoting an error or a path: `AdwToast` reads markup unless told not to.
+pub(crate) fn plain_toast(message: &str) -> adw::Toast {
+    let toast = adw::Toast::new(message);
+    toast.set_use_markup(false);
+    toast
+}
+
 /// A button at the end of a row, centred so it does not stretch to the row's height.
 pub(crate) fn suffix_button(row: &impl IsA<adw::ActionRow>, label: &str) -> gtk::Button {
     let button = gtk::Button::with_label(label);
@@ -178,7 +187,7 @@ fn apply_runtime_support(root: &gtk::Widget, runtime: Option<&str>) {
             if let Some(reason) = rosemary_cannot(&row.widget_name()) {
                 // The row's own subtitle and sensitivity are kept on it while
                 // it is greyed, so switching back restores both. A row can be
-                // dead before this, such as MangoHud's without its layer.
+                // dead before this for a reason of its own.
                 const KEY: &str = "cordial-original-row";
                 if rosemary {
                     // SAFETY: only this function sets or takes the data under `KEY`, always a
@@ -255,13 +264,14 @@ pub fn build_preferences_window(
         ));
     }
     let config_for_flags = config.clone();
+    let config_path_for_flags = config_path.clone();
     let config_for_map = config.clone();
     let PluginsPage { page: plugins, installed, master } =
         build_plugins_page(&window, config.clone(), config_path.clone());
     add_get_plugins_groups(parent, &window, config.clone(), config_path.clone(), &installed, &plugins, &master);
     add_developer_group(parent, &window, config, config_path, &plugins, &installed, &master);
     window.add(&plugins);
-    window.add(&build_fastflags_page(config_for_flags, &window));
+    window.add(&build_fastflags_page(config_for_flags, &config_path_for_flags, &window));
     // Rows the chosen runtime cannot honour are greyed with a reason (ADR-071).
     // On map, because an `AdwPreferencesDialog` has no children to walk until
     // shown.
@@ -331,7 +341,8 @@ mod tests {
                 }
                 pump(400);
                 let shown = dialog.visible_page().unwrap();
-                for row in all_of::<adw::ComboRow>(shown.upcast_ref()) {
+                // Graphics card is hidden, and empty, until there is a second card.
+                for row in all_of::<adw::ComboRow>(shown.upcast_ref()).iter().filter(|r| r.is_mapped()) {
                     let chosen = row.selected_item().and_downcast::<gtk::StringObject>().unwrap().string();
                     let labels = all_of::<gtk::Label>(row.upcast_ref());
                     let value = labels.iter().find(|l| l.is_mapped() && l.label() == chosen);
@@ -417,6 +428,214 @@ mod tests {
         parent.destroy();
     }
 
+    /// Settings on the FastFlags page, over a throwaway profile holding these two files.
+    struct FlagsPage {
+        _home: tempfile::TempDir,
+        window: adw::Window,
+        config: Rc<RefCell<ShellConfig>>,
+        dialog: adw::PreferencesDialog,
+        flags: PathBuf,
+        off: PathBuf,
+        presets: PathBuf,
+    }
+
+    fn flags_page(used: &str, off: &str) -> FlagsPage {
+        use cordial_plugins::flag_document as fd;
+        let home = tempfile::tempdir().unwrap();
+        std::env::set_var("XDG_DATA_HOME", home.path().join("data"));
+        std::env::set_var("XDG_CACHE_HOME", home.path().join("cache"));
+        std::env::remove_var("CORDIAL_FLAGS");
+        std::env::remove_var("CORDIAL_APK");
+        let config = Rc::new(RefCell::new(ShellConfig::default()));
+        let profile = cordial_shell::profile::dir(&config.borrow().profile).unwrap();
+        std::fs::create_dir_all(&profile).unwrap();
+        let flags = fd::path_in(&profile);
+        std::fs::write(&flags, used).unwrap();
+        std::fs::write(fd::off_path(&flags), off).unwrap();
+
+        adw::init().unwrap();
+        let window = adw::Window::builder().default_width(1024).default_height(800).build();
+        let config_path = home.path().join("config/cordial/shell.json");
+        let presets = config_path.with_file_name("flag-presets");
+        let dialog = build_preferences_window(&window, config.clone(), Rc::new(config_path));
+        window.present();
+        dialog.present(Some(&window));
+        dialog.set_visible_page_name("fastflags");
+        pump(600);
+        FlagsPage { _home: home, window, config, dialog, off: fd::off_path(&flags), flags, presets }
+    }
+
+    impl FlagsPage {
+        fn find<T: IsA<gtk::Widget>>(&self) -> Vec<T> {
+            all_of::<T>(self.dialog.visible_page().unwrap().upcast_ref())
+        }
+
+        fn editor(&self) -> gtk::TextBuffer {
+            self.find::<gtk::TextView>().remove(0).buffer()
+        }
+
+        fn switch(&self, name: &str) -> adw::SwitchRow {
+            let found = self.find::<adw::SwitchRow>().into_iter().find(|r| r.title() == name);
+            found.unwrap_or_else(|| panic!("{name} has no switch"))
+        }
+
+        fn press(&self, label: &str) {
+            let found = self.find::<gtk::Button>().into_iter().find(|b| b.label().as_deref() == Some(label));
+            found.unwrap_or_else(|| panic!("no {label} button")).emit_clicked();
+            pump(300);
+        }
+
+        /// The editor, then the two files, as name and value.
+        fn holds(&self) -> [Vec<String>; 3] {
+            let pairs = |text: String| -> Vec<String> {
+                let read = cordial_plugins::flag_document::parse(&text).unwrap();
+                read.into_iter().map(|(name, value)| format!("{name}={value}")).collect()
+            };
+            let editor = self.editor();
+            let shown = editor.text(&editor.start_iter(), &editor.end_iter(), false).to_string();
+            let file = |path: &PathBuf| std::fs::read_to_string(path).unwrap_or_default();
+            [pairs(shown), pairs(file(&self.flags)), pairs(file(&self.off))]
+        }
+    }
+
+    #[test]
+    #[ignore = "requires a GTK display; run alone"]
+    fn a_flag_switch_moves_it_between_the_files_and_never_over_unsaved_typing() {
+        let page = flags_page(r#"{"FFlagA": "True", "FIntB": "1"}"#, r#"{"FFlagC": "False"}"#);
+        assert!(page.switch("FFlagA").is_active() && !page.switch("FFlagC").is_active());
+
+        let a = page.switch("FFlagA");
+        a.set_active(false);
+        pump(300);
+        assert_eq!(page.holds(), [vec!["FIntB=1"], vec!["FIntB=1"], vec!["FFlagA=True", "FFlagC=False"]]);
+        assert!(page.switch("FFlagA") == a && a.is_sensitive(), "a switch does not rebuild the list");
+        page.switch("FFlagC").set_active(true);
+        pump(300);
+        assert_eq!(page.holds()[1], ["FFlagC=False", "FIntB=1"]);
+
+        // Unsaved typing: nothing can be switched, so nothing is saved or lost behind it.
+        page.editor().set_text(r#"{"FFlagA": "False", "FIntB": "1"}"#);
+        pump(300);
+        assert!(!page.switch("FIntB").is_sensitive() && !page.switch("FFlagA").is_sensitive());
+        page.press("Apply");
+        assert!(page.switch("FFlagA").is_sensitive() && page.switch("FFlagA").is_active());
+        // Typed back while it was switched off: in use, and off the other list.
+        assert_eq!(page.holds()[1], ["FFlagA=False", "FIntB=1"]);
+        assert_eq!(page.holds()[2], Vec::<String>::new());
+
+        // Clear all empties what is in use, can be undone, and leaves what is switched off.
+        page.switch("FIntB").set_active(false);
+        pump(300);
+        page.press("Clear all");
+        assert!(page.editor().can_undo() && !page.switch("FIntB").is_sensitive());
+        page.press("Apply");
+        assert_eq!(page.holds(), [vec![], vec![], vec!["FIntB=1"]]);
+        assert!(!page.switch("FIntB").is_active());
+
+        // Elsewhere and back with the files changed, and with Rosemary chosen.
+        std::fs::write(&page.flags, r#"{"DFIntTaskSchedulerTargetFps": "144"}"#).unwrap();
+        page.config.borrow_mut().game_runtime = Some("rosemary".into());
+        page.dialog.set_visible_page_name("general");
+        pump(300);
+        page.dialog.set_visible_page_name("fastflags");
+        pump(600);
+        let fps = page.switch("DFIntTaskSchedulerTargetFps").subtitle().unwrap();
+        assert!(fps.ends_with(frame_rate::ROSEMARY_CANNOT), "{fps}");
+
+        // A damaged switched-off file stops the switches and is not written over.
+        std::fs::write(&page.off, "{oops").unwrap();
+        page.dialog.set_visible_page_name("general");
+        pump(300);
+        page.dialog.set_visible_page_name("fastflags");
+        pump(600);
+        assert!(!page.switch("DFIntTaskSchedulerTargetFps").is_sensitive());
+        page.press("Apply");
+        assert_eq!(std::fs::read_to_string(&page.off).unwrap(), "{oops");
+    }
+
+    #[test]
+    #[ignore = "requires a GTK display; run alone"]
+    fn a_flag_preset_is_saved_merged_replaced_and_deleted() {
+        let page = flags_page(r#"{"FFlagA": "True"}"#, "{}");
+        let top = || page.window.visible_dialog().unwrap();
+        let in_top = |label: &str| {
+            let found = all_of::<gtk::Button>(top().upcast_ref())
+                .into_iter()
+                .find(|b| b.label().as_deref() == Some(label) || b.tooltip_text().as_deref() == Some(label));
+            found.unwrap_or_else(|| panic!("no {label} button")).emit_clicked();
+            pump(400);
+        };
+        let answer = |response: &str| {
+            let alert = top().downcast::<adw::AlertDialog>().expect("a question is being asked");
+            let signal = glib::subclass::SignalId::lookup("response", adw::AlertDialog::static_type()).unwrap();
+            alert.emit_with_details::<()>(signal, glib::Quark::from_str(response), &[&response]);
+            alert.force_close();
+            pump(400);
+        };
+        let save_as = |name: &str| {
+            page.press("Presets…");
+            in_top("Save current flags…");
+            all_of::<gtk::Entry>(top().upcast_ref()).remove(0).set_text(name);
+            answer("save");
+        };
+
+        save_as("Mine");
+        let file = page.presets.join("Mine.json");
+        let saved = || std::fs::read_to_string(&file).unwrap();
+        assert!(saved().contains("FFlagA"));
+
+        // A second save over the same name asks first.
+        page.editor().set_text(r#"{"FFlagB": "True"}"#);
+        page.press("Apply");
+        save_as("Mine");
+        assert!(saved().contains("FFlagA"), "not written before the answer");
+        answer("cancel");
+        assert!(saved().contains("FFlagA"));
+        top().force_close();
+        pump(400);
+
+        page.press("Presets…");
+        in_top("Apply…");
+        answer("merge");
+        assert_eq!(page.holds()[1], ["FFlagA=True", "FFlagB=True"]);
+        page.press("Presets…");
+        in_top("Apply…");
+        answer("replace");
+        assert_eq!(page.holds()[0], ["FFlagA=True"]);
+        assert_eq!(page.holds()[1], ["FFlagA=True"]);
+
+        // Replace with a preset that has nothing usable changes nothing.
+        std::fs::write(&file, r#"{"FFlagA": "perhaps"}"#).unwrap();
+        page.press("Presets…");
+        in_top("Apply…");
+        answer("replace");
+        assert_eq!(page.holds()[1], ["FFlagA=True"]);
+
+        page.press("Presets…");
+        in_top("Delete");
+        answer("delete");
+        assert!(!file.exists());
+    }
+
+    /// Hundreds of flags: the page still answers, and a switch does not build them all again.
+    #[test]
+    #[ignore = "requires a GTK display; run alone"]
+    fn five_hundred_flags_are_listed_without_holding_up_the_page() {
+        let many: Vec<String> = (0..500).map(|n| format!("\"FFlagMany{n:03}\": \"True\"")).collect();
+        let started = std::time::Instant::now();
+        let page = flags_page(&format!("{{{}}}", many.join(",")), "{}");
+        eprintln!("opened with 500 flags in {:?}", started.elapsed());
+        assert_eq!(page.find::<adw::SwitchRow>().len(), 500);
+        let last = page.switch("FFlagMany499");
+        let started = std::time::Instant::now();
+        last.set_active(false);
+        pump(0);
+        while glib::MainContext::default().iteration(false) {}
+        eprintln!("one switch took {:?}", started.elapsed());
+        assert_eq!(page.holds()[2], ["FFlagMany499=True"]);
+        assert!(page.switch("FFlagMany499") == last, "a switch does not rebuild the list");
+    }
+
     /// The page names at the bottom stay whole at large text and in a narrow
     /// window, and keep to one equal-width row wherever that row holds them.
     #[test]
@@ -472,8 +691,8 @@ mod tests {
             let known = setting(&name).is_some() || name == frame_rate::NAME;
             assert!(known, "a row is named {name}, which is not a setting");
         }
-        // As on a PC without MangoHud's layer, whatever this one has.
-        let dead = all.iter().find(|r| r.widget_name() == "mangohud").unwrap();
+        // As a row that is dead for a reason of its own.
+        let dead = all.iter().find(|r| r.widget_name() == "gamepad").unwrap();
         dead.set_sensitive(false);
         let greyed: Vec<_> = SETTINGS
             .iter()
@@ -485,7 +704,6 @@ mod tests {
             let row = all.iter().find(|r| r.widget_name() == key);
             let row = row.unwrap_or_else(|| panic!("{key} has no row to grey out"));
             let row = row.downcast_ref::<adw::ActionRow>().expect("only an ActionRow has a subtitle for the reason");
-            // Not always sensitive: MangoHud's is not without its layer.
             let before = (row.subtitle(), row.get_sensitive());
             apply_runtime_support(dialog.upcast_ref(), Some("rosemary"));
             assert!(!row.get_sensitive() && row.subtitle().unwrap().starts_with(reason), "{key}");

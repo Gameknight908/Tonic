@@ -54,6 +54,7 @@ flatpak install cordial io.github.luohoa97.Cordial
 | Debian, Ubuntu | `.deb` from the [releases page](https://github.com/luohoa97/cordial/releases/latest), or the apt repository |
 | Fedora 44 and 45 | `.rpm` from the [releases page](https://github.com/luohoa97/cordial/releases/latest), or the dnf repository |
 | Any distribution | AppImage from the [releases page](https://github.com/luohoa97/cordial/releases/latest) |
+| Docker, Podman | [Headless image](docs/container.md), for running a game with no screen |
 | NixOS, or from source | [Nix flake](docs/install.md#nix), [build steps](docs/install.md#from-source) |
 
 The [install guide](docs/install.md) covers each one, nightly builds and checking
@@ -82,12 +83,11 @@ Some of these do not work on Cordial (rosemary) yet.
 
 ## Status
 
-Cordial is experimental but playable. Known problems in 0.37.3:
+Cordial is experimental but playable. Known problems in 0.37.5:
 
 - Roblox can still crash while starting. Please report it with your logs.
 - VR has only been played by a few users, and not on every headset ([Playing in VR](docs/vr.md)).
-- The "press and hold" check at sign-in may not respond, mostly on NVIDIA. Use Quick Sign-in.
-- On Cordial (rosemary), MangoHud does not show ([#274](https://github.com/luohoa97/cordial/issues/274)).
+- The "press and hold" check at sign-in may not respond, or may say "please try again" after a full hold, on any graphics card. Use Quick Sign-in.
 
 The [status page](docs/status.md) has the full list. NVIDIA has only been tested by
 a few users ([what to know](docs/nvidia.md)).

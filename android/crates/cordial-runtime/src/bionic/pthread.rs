@@ -23,7 +23,7 @@
 //! A bionic static initialiser means `init` may never be called, so wrappers
 //! initialise lazily; see `resolve_mutex` for the three mutex ones. On aarch64
 //! `native/thread_trace.cpp`'s `cordial_pthread_create` calls back here to
-//! translate `attr`. The aarch64 tests have run only under qemu-user.
+//! translate `attr`. The pthread tests also run natively on aarch64 (Apple M2).
 //!
 //! The `pthread_cond_t` wrapper is not needed for size. It stays because it is
 //! harmless (it writes only 12 bytes) and removing it changes every engine
@@ -695,15 +695,35 @@ struct BionicAttr {
 #[cfg(target_arch = "aarch64")]
 wrapper!(BionicAttr, pthread_attr_destroy);
 
+/// Both pthread_attr_init and pthread_getattr_np take uninitialised output.
+/// A reused stack slot can still say READY but no longer hold a valid pointer.
+/// Initialise the bytes before borrowing them, without destroying old contents.
+///
+/// # Safety
+/// A non-null pointer must give exclusive access to a writable, aligned
+/// bionic pthread_attr_t for the duration of the borrow.
+#[cfg(target_arch = "aarch64")]
+unsafe fn fresh_attr<'a>(attr: *mut c_void) -> Option<&'a BionicAttr> {
+    if attr.is_null() {
+        return None;
+    }
+    let slot = attr.cast::<BionicAttr>();
+    // SAFETY: the caller provides the full slot. All-zero is a valid
+    // BionicAttr with state UNINIT and no backing object.
+    unsafe {
+        slot.write_bytes(0, 1);
+        Some(&*slot)
+    }
+}
+
 #[cfg(target_arch = "aarch64")]
 pub extern "C" fn attr_init(attr: *mut c_void) -> c_int {
-    // SAFETY: bionic's contract is a pointer to a 56-byte pthread_attr_t.
-    let Some(a) = (unsafe { overlay_ref::<BionicAttr>(attr) }) else {
+    // SAFETY: bionic supplies a writable 56-byte pthread_attr_t output.
+    let Some(a) = (unsafe { fresh_attr(attr) }) else {
         return libc_einval();
     };
-    status_of(reinit(a, |p| {
-        // SAFETY: `p` is a fresh BACKING_SIZE block, far larger than glibc's
-        // `pthread_attr_t`.
+    status_of(resolve(a, |p| {
+        // SAFETY: the new backing block fits glibc's pthread_attr_t.
         unsafe { pthread_attr_init(p) };
     }))
 }
@@ -747,8 +767,28 @@ unsafe fn with_attr(attr: *const c_void, op: impl FnOnce(*mut c_void) -> c_int) 
     }
 }
 
+/// bionic's `PTHREAD_STACK_MIN` on LP64, four pages.
+#[cfg_attr(not(target_arch = "aarch64"), allow(dead_code))]
+const BIONIC_STACK_MIN: usize = 16 * 1024;
+
+/// The stack size to hand glibc for one bionic was asked for, or `None` where
+/// bionic would refuse it too.
+///
+/// glibc on aarch64 refuses anything under 128 KiB. The engine's FMOD answers
+/// `FMOD_ERR_INTERNAL` (28) when refused, and by its default sizes asks for
+/// 96 KiB for its file thread, so a refusal is raised to the host's minimum
+/// instead. `pthread_attr_getstacksize` then reports the raised size. INFERRED:
+/// not seen in a running game that this is what failed the sounds in #117.
+#[cfg_attr(not(target_arch = "aarch64"), allow(dead_code))]
+fn host_stack_size(requested: usize, host_min: usize) -> Option<usize> {
+    (requested >= BIONIC_STACK_MIN).then(|| requested.max(host_min))
+}
+
 #[cfg(target_arch = "aarch64")]
 pub extern "C" fn attr_setstacksize(attr: *mut c_void, stacksize: usize) -> c_int {
+    let Some(stacksize) = host_stack_size(stacksize, libc::PTHREAD_STACK_MIN) else {
+        return libc_einval();
+    };
     // SAFETY: bionic's contract is a 56-byte pthread_attr_t, and the closure
     // hands the backing object to a glibc attr function.
     unsafe { with_attr(attr, |b| pthread_attr_setstacksize(b, stacksize)) }
@@ -812,8 +852,8 @@ pub extern "C" fn attr_getstack(attr: *const c_void, stackaddr: *mut *mut c_void
 
 #[cfg(target_arch = "aarch64")]
 pub extern "C" fn getattr_np(thread: c_ulong, attr: *mut c_void) -> c_int {
-    // SAFETY: bionic's contract is a pointer to a 56-byte pthread_attr_t.
-    let Some(a) = (unsafe { overlay_ref::<BionicAttr>(attr) }) else {
+    // SAFETY: bionic supplies a writable 56-byte pthread_attr_t output.
+    let Some(a) = (unsafe { fresh_attr(attr) }) else {
         return libc_einval();
     };
     getattr_np_on(a, thread)
@@ -821,9 +861,8 @@ pub extern "C" fn getattr_np(thread: c_ulong, attr: *mut c_void) -> c_int {
 
 #[cfg(target_arch = "aarch64")]
 fn getattr_np_on(a: &BionicAttr, thread: c_ulong) -> c_int {
-    // This one *writes* the attr, so any existing backing is replaced.
     let mut result: c_int = 0;
-    let backing = reinit(a, |p| {
+    let backing = resolve(a, |p| {
         // SAFETY: `p` is a fresh BACKING_SIZE block, far larger than glibc's
         // `pthread_attr_t`; `thread` is a handle the caller obtained.
         result = unsafe { pthread_getattr_np(thread, p) };
@@ -1663,6 +1702,24 @@ mod tests {
 
     #[cfg(target_arch = "aarch64")]
     #[test]
+    fn attr_outputs_ignore_stale_ready_marker_and_pointer() {
+        // Model a stack slot with the marker left over and the pointer overwritten.
+        let mut storage = [u64::MAX; 7];
+        storage[0] = u64::from(READY);
+        let attr = storage.as_mut_ptr().cast();
+        assert_eq!(attr_init(attr), 0);
+        assert_eq!(attr_destroy(attr), 0);
+
+        storage.fill(u64::MAX);
+        storage[0] = u64::from(READY);
+        // SAFETY: pthread_self returns the calling thread's live handle.
+        let me = unsafe { libc::pthread_self() };
+        assert_eq!(getattr_np(me, storage.as_mut_ptr().cast()), 0);
+        assert_eq!(attr_destroy(storage.as_mut_ptr().cast()), 0);
+    }
+
+    #[cfg(target_arch = "aarch64")]
+    #[test]
     fn attr_setstacksize_round_trips_through_the_getter() {
         let mut storage = [0u64; 7]; // 56 bytes
         let attr = storage.as_mut_ptr() as *mut c_void;
@@ -1734,6 +1791,43 @@ mod tests {
              the attr it was created with, round-tripped through \
              pthread_create and pthread_getattr_np (saw {seen})"
         );
+        assert_eq!(attr_destroy(attr), 0);
+    }
+
+    #[test]
+    fn a_stack_bionic_accepts_is_raised_to_the_hosts_minimum() {
+        let host_min = 128 * 1024;
+        assert_eq!(host_stack_size(96 * 1024, host_min), Some(host_min));
+        assert_eq!(host_stack_size(1 << 20, host_min), Some(1 << 20));
+        assert_eq!(host_stack_size(BIONIC_STACK_MIN - 1, host_min), None);
+    }
+
+    #[cfg(target_arch = "aarch64")]
+    #[test]
+    fn a_stack_under_glibcs_minimum_still_starts_a_thread() {
+        extern "C" {
+            fn cordial_pthread_create(
+                thread: *mut c_ulong,
+                attr: *const c_void,
+                start_routine: extern "C" fn(*mut c_void) -> *mut c_void,
+                arg: *mut c_void,
+            ) -> c_int;
+            fn pthread_join(thread: c_ulong, retval: *mut *mut c_void) -> c_int;
+        }
+        extern "C" fn start(_: *mut c_void) -> *mut c_void {
+            std::ptr::null_mut()
+        }
+
+        let mut storage = [0u64; 7];
+        let attr = storage.as_mut_ptr() as *mut c_void;
+        assert_eq!(attr_init(attr), 0);
+        // FMOD's file thread: 64 KiB and its 32 KiB margin.
+        assert_eq!(attr_setstacksize(attr, 96 * 1024), 0);
+        let mut thread: c_ulong = 0;
+        // SAFETY: `attr` is a live, initialised BionicAttr and `start` returns null.
+        assert_eq!(unsafe { cordial_pthread_create(&mut thread, attr, start, std::ptr::null_mut()) }, 0);
+        // SAFETY: `thread` came from the call above.
+        assert_eq!(unsafe { pthread_join(thread, std::ptr::null_mut()) }, 0);
         assert_eq!(attr_destroy(attr), 0);
     }
 

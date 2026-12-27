@@ -60,6 +60,22 @@ Roblox aims for. Unlike the settings above it is saved per profile, as a
 It works in Cordial (android) only: Roblox's macOS client ignores the flag, so the
 row is greyed out with Cordial (rosemary).
 
+## Graphics card
+
+**Settings → General → Graphics → Graphics card** chooses which card Roblox is
+drawn on. The row is there only on a PC with more than one, and **Automatic**, the
+default, leaves it to your system.
+
+A change applies at the next launch. It works in Cordial (android), not in VR. If
+the chosen card is gone, Automatic is used and the log says so. If Roblox cannot
+use the chosen card with Vulkan, it uses OpenGL ES. A variable you set
+yourself wins over the setting: `CORDIAL_GPU`, `DRI_PRIME`,
+`MESA_VK_DEVICE_SELECT`, `__NV_PRIME_RENDER_OFFLOAD`, `__VK_LAYER_NV_optimus`,
+`VK_DRIVER_FILES`, `VK_ICD_FILENAMES` or `VK_LOADER_DRIVERS_SELECT`.
+
+It has not been tried on a PC with two graphics cards, with NVIDIA's driver or in
+the Flatpak.
+
 ## Profiles
 
 A profile is one Roblox account: its sign-in, FastFlags, plugin permissions and
@@ -75,3 +91,41 @@ window; one profile cannot be open twice.
   reached, Cordial tells you to remove that entry yourself.
 
 Why: [ADR-012](adr/ADR-012-profiles-and-instances.md).
+
+### Sign in with your browser
+
+If you are signed in to Roblox in your browser, a profile can take that sign-in over.
+
+<!-- steps -->
+
+#### Open Roblox in your browser
+
+Choose **Sign In with Browser…** in the profile menu, or on the bar at the top of the
+launcher while nobody is signed in. Sign in on roblox.com if you are not already.
+
+#### Press Play on any game, in the browser
+
+A bar in the launcher says so until you do. Leave the launcher open, and let the
+browser open the link with Cordial. If something else opens, **Report a
+Problem** in the main menu shows what your Play button is set to and how to change it.
+
+#### Check the name and press Sign In
+
+Cordial names the account and the profile it will be signed in on. It then joins the
+game, and that profile stays signed in.
+
+<!-- /steps -->
+
+> [!WARNING]
+> Only press **Sign In** if the name is yours and you pressed Play yourself. Any
+> website can open a Roblox link, and one could try to sign you in to somebody else's
+> account.
+
+A profile where somebody is signed in is left alone: the account gets a new profile
+instead. If Roblox is open on the profile, close its window first.
+
+> [!NOTE]
+> New, and confirmed with one real account so far. Roblox may still ask you to verify
+> yourself, in the browser too.
+
+Why: [ADR-089](adr/ADR-089-sign-in-with-your-browser.md).

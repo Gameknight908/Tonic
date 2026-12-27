@@ -126,8 +126,10 @@ pub(super) fn settle(
     let id = want.plugin.manifest.id.clone();
     match outcome {
         Spawn::Started => {
-            shared.blocked.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
-            shared.updating.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
+            let mut blocked = shared.blocked.lock().unwrap_or_else(|e| e.into_inner());
+            if blocked.get(&id).is_some_and(|e| *e.blocked.kind() != BlockKind::Transient) {
+                blocked.remove(&id);
+            }
             true
         }
         Spawn::Failed { kind, detail } => {
@@ -138,7 +140,7 @@ pub(super) fn settle(
             let mut map = shared.blocked.lock().unwrap_or_else(|e| e.into_inner());
             let blocked = Blocked::record(kind.clone(), map.get(&id).map(|e| &e.blocked), want, now);
             match kind {
-                BlockKind::RuntimeMissing => {}
+                BlockKind::RuntimeMissing | BlockKind::Finished => {}
                 BlockKind::Permanent => {
                     say(&format!("plugin {id}: {detail}; not retrying until its files or grant change"))
                 }
@@ -153,6 +155,41 @@ pub(super) fn settle(
             false
         }
     }
+}
+
+/// How long a plugin has to run for a crash to count as the first and not the next.
+const SETTLED: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Record that a plugin ended without being asked to, `after` it started, so
+/// that the next tick does not start it again. Called before `serve` takes it
+/// out of [`Shared::running`]. Nothing for a plugin that is being stopped, or
+/// that the reconciler does not run.
+pub(super) fn note_ended(shared: &Shared, id: &str, finished: bool, after: std::time::Duration, health_path: &Path) {
+    use cordial_plugins::reconcile::{BlockKind, Blocked};
+    if shared.stopping.lock().unwrap_or_else(|e| e.into_inner()).contains(id) {
+        return;
+    }
+    let Some(snapshot) =
+        shared.running.lock().unwrap_or_else(|e| e.into_inner()).get(id).map(|running| running.snapshot.clone())
+    else {
+        return;
+    };
+    let kind = if finished { BlockKind::Finished } else { BlockKind::Transient };
+    let mut map = shared.blocked.lock().unwrap_or_else(|e| e.into_inner());
+    let earlier = map.get(id).filter(|_| after < SETTLED).map(|e| &e.blocked);
+    let blocked = Blocked::record_running(kind, earlier, &snapshot, std::time::Instant::now());
+    if finished {
+        tracing::info!(target: "plugins", "plugin {id}: finished; not starting it again until its files or grant change");
+    } else {
+        let wait = blocked.wait().as_secs();
+        tracing::warn!(target: "plugins", "plugin {id}: stopped unexpectedly; starting it again in {wait}s");
+        let _ = cordial_plugins::health::record(
+            health_path,
+            id,
+            "It stopped unexpectedly. Cordial starts it again by itself, waiting longer each time.",
+        );
+    }
+    map.insert(id.to_string(), BlockedEntry { blocked, announced: false });
 }
 
 /// Where [`settle`] and [`announce_waiting`] report: both only ever say that a
@@ -206,6 +243,8 @@ pub(super) fn spawn_one(
 ) -> Spawn {
     use cordial_plugins::reconcile::BlockKind;
     let id = plugin.manifest.id.clone();
+    // They differ only for an update that asks for less than was granted.
+    let ceiling = (effective_granted != tracked_granted).then(|| plugin.requested.clone());
     let entry = match plugin.entry_path() {
         Ok(e) => e,
         Err(e) => {
@@ -217,41 +256,49 @@ pub(super) fn spawn_one(
         }
     };
     match PluginProc::spawn_with(&id, &entry, unpacked) {
-        Ok(mut proc) => {
+        Ok(proc) => {
             // Captured before `proc` moves into the serving thread below --
             // see `RunningPlugin::pid` for why the reconciler needs a bare
             // pid rather than a handle on `proc` itself.
             let pid = proc.pid();
 
-            // The handshake, so the plugin's first read of its configuration
-            // costs no round trip. Best effort.
-            let _ = proc.push(&settings::init_push(Some(store), &plugin.manifest.preferences, &id, &effective_granted));
-
             // Registered before the process goes to its thread, so another
             // plugin's `events.publish` cannot race it.
             shared.writers.lock().unwrap_or_else(|e| e.into_inner()).insert(id.clone(), proc.writer());
 
+            // The handshake, so the plugin's first read of its configuration
+            // costs no round trip. Best effort. It goes through the `Pump` and
+            // goes first: this is client start-up, and a direct write of a
+            // large settings document blocked it for as long as the plugin did
+            // not read its stdin.
+            let pump = Pump::start(proc.writer());
+            pump.offer(settings::init_push(Some(store), &plugin.manifest.preferences, &id, &effective_granted));
+
             // The core bus's end, registered now so a `client.launch` published
             // as soon as `start_all` returns finds it. A `Pump`, so the
             // publishing client thread never touches the pipe.
-            shared.listeners.lock().unwrap_or_else(|e| e.into_inner()).insert(
-                id.clone(),
-                Listener { pump: Arc::new(Pump::start(proc.writer())), granted: effective_granted.clone() },
-            );
+            shared
+                .listeners
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(id.clone(), Listener { pump: Arc::new(pump), granted: effective_granted.clone() });
 
             // The reconciler's own record, fingerprinted afresh because
             // `start_all` has no `Desired` to hand over.
-            shared.running.lock().unwrap_or_else(|e| e.into_inner()).insert(
-                id.clone(),
-                RunningPlugin {
-                    pid,
-                    snapshot: cordial_plugins::reconcile::Snapshot {
-                        fingerprint: cordial_plugins::reconcile::fingerprint_of(plugin),
-                        granted: tracked_granted,
-                        version: plugin.manifest.version.clone(),
+            if !unpacked {
+                shared.running.lock().unwrap_or_else(|e| e.into_inner()).insert(
+                    id.clone(),
+                    RunningPlugin {
+                        pid,
+                        snapshot: cordial_plugins::reconcile::Snapshot {
+                            fingerprint: cordial_plugins::reconcile::fingerprint_of(plugin),
+                            granted: tracked_granted,
+                            version: plugin.manifest.version.clone(),
+                        },
+                        ceiling: ceiling.clone(),
                     },
-                },
-            );
+                );
+            }
 
             let mut broker = Broker::new();
             broker.grant(&id, effective_granted);
@@ -262,7 +309,7 @@ pub(super) fn spawn_one(
             let grants_path = grants_path.to_path_buf();
             std::thread::Builder::new()
                 .name(format!("plugin:{id}"))
-                .spawn(move || serve(proc, broker, store, shared, plugin_dir, declared, grants_path))
+                .spawn(move || serve(proc, broker, store, shared, plugin_dir, declared, grants_path, ceiling))
                 .ok();
             tracing::debug!(target: "plugins", "plugin {id}: started");
             // Clear the old warning, or people learn to ignore warnings.

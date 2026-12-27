@@ -53,6 +53,17 @@ as though it were true and serves the engine's ETC2 and EAC images itself:
 
 The decoder is `etc_decode.rs` and the shim is `vulkan_etc.rs`.
 
+**The source is read with streaming loads (#534).** The engine uploads from
+`HOST_VISIBLE | HOST_COHERENT` memory without `HOST_CACHED`, so an ordinary
+copy out of it goes to memory load by load. On x86-64 with SSE4.1 the copy uses
+`MOVNTDQA`, the technique of Mesa's `util_streaming_load_memcpy`; arm64 and
+older CPUs keep the ordinary copy. Measured on an RX 6800 XT (RADV) with
+`CORDIAL_NO_GPU_ETC2=1`: the 312 copies of a signed-out login screen, 10.5 MB,
+took 47.1 ms ordinary and 3.4 ms streaming, each done both ways in alternating
+order with identical bytes. Each region is copied twice, at record and again at
+submit. A standalone Vulkan program on the same card read 357 MB/s against
+6,150 to 7,000 from that memory type, and saw no difference on cached types.
+
 **The gate is the driver lacking the feature, and not the vendor id.** ADR-046
 gates the other NVIDIA behaviour on `vendorID == 0x10DE` because those
 workarounds are about one vendor's driver. This one is about a capability bit.
@@ -142,6 +153,61 @@ the 2026-12-19 stutter measurements found the CPU path stutters more. On a
 2 to 4 GB AMD card, `CORDIAL_NO_GPU_ETC2=1` selects the BC path. Whether that
 is the better trade on such a card has not been measured.
 
+## The decoder paints from a palette (2026-12-27, issue #531)
+
+Each colour block's four or eight colours are clamped once and then looked up
+per texel, and planar blocks are stepped in four `i16` lanes the compiler can
+vectorise. No intrinsics. The idea of the palette is from mocktail's pull
+request 255; its speed was not compared with this one. EAC was left alone: a
+palette there measured no gain.
+
+`decode_region`, one thread of a Ryzen 5 7600, x86-64 baseline build as the
+packages ship, on 8 to 9 Mtexels from that Phantom Forces cache, median
+of 24 alternating rounds, ns a texel:
+
+| | Before | After |
+|---|---|---|
+| RGB8 | 4.29 | 1.87 |
+| RGBA8 | 4.54 | 2.87 |
+| RGB8A1, random blocks | 8.18 | 1.96 |
+
+`transcode_region`, the BC path, gains only about 1.2 times, because the encoder
+is most of its cost. A `target-cpu=native` build gains about the same, so the
+11.5 and 3.7 ns quoted above are now lower. The output is unchanged: the same
+bytes as the old decoder on all 7,805 textures of that cache (decoded and
+re-encoded), on 20 million random blocks in each of the seven formats and on
+every value of the four header bytes of an RGB8 and RGB8A1 block. NVIDIA, which
+is what this path is for, was not measured, and no stutter was measured.
+
+Those RGB textures are 12% individual, 39% differential, 13% T, 6% H and 30%
+planar blocks, so no mode is rare enough to leave slow.
+
+## A card that runs out of video memory gets BC from then on (2026-12-26, issue #535)
+
+Where Cordial converts the textures, it now sees the engine's
+`vkAllocateMemory` and hands its answer on unchanged. A refusal for video memory
+(`VK_ERROR_OUT_OF_DEVICE_MEMORY` on a type in the largest device-local heap, so
+neither system memory nor the 256 MiB BAR window) is said once in the log. Where
+BC would change anything, so the driver has it and the device is not on it
+already, the card's `vendor:device` is written to
+`$XDG_DATA_HOME/cordial/video-memory-ran-out`, and from the next start that card
+is given BC whatever its size. Deleting the file forgets, and
+`CORDIAL_NO_ETC_BC=1` overrides it. Nothing expires it: a card that ran out once
+is likely to again, and a timer would be guessing at when it will not. One card
+is held, so two cards that both run out in turn overwrite each other.
+
+**Nothing is freed and tried again.** The only memory Cordial could give up is
+its spare staging chunks, at most 64 MiB, and staging prefers host-cached memory
+that is not device-local (`select_staging_memory_type`). On an RX 6800 XT it is
+in the system heap, so freeing it returns no video memory, and NVIDIA offers the
+same kind of type (`INFERRED`). It could have helped an integrated GPU, where
+both share one heap, which is not the case this is for.
+
+No card has run out under this code. In a signed-out client on an RX 6800 XT
+with `CORDIAL_NO_GPU_ETC2=1` and one allocation refused on purpose (the 40th of
+video memory, 2026-12-27), Roblox stopped with `RBXCRASH: OutOfMemoryGraphics`;
+the card was already written by then, and the next start used BC.
+
 ## Failure behaviour
 
 If the engine was told ETC2 works and the state to serve it is missing, Cordial
@@ -197,6 +263,8 @@ check available without NVIDIA.
 
 ## Not yet established
 
+- Which memory type the engine uploads from on NVIDIA, and the copy time of a
+  game join there. `INFERRED` to be uncached as on RADV.
 - That real NVIDIA output looks right: a before and after of the plastic
   detail texture on the RTX 5070, and `CORDIAL_COUNT_GL=1` after joining a
   game with `ETC_UNHANDLED` in it, are the author's to supply.

@@ -5,7 +5,7 @@
 
 Experimental, but playable: sign in, load a game, move around. Install it
 expecting rough edges. This page is current as of
-[0.37.3](releases/v0.37.3.md) (2026-12-25); what each version changed is on the
+[0.37.5](releases/v0.37.5.md) (2026-12-27); what each version changed is on the
 [releases page](https://github.com/luohoa97/cordial/releases).
 
 This page is about Cordial (android), the default backend. Cordial (rosemary),
@@ -27,7 +27,7 @@ which runs Roblox's macOS client, is experimental, x86-64 only and opt-in; see
 | Search and join from the launcher | Works | By name, game link or place ID, and the last games you played ([Join a game from the launcher](join-box.md)) |
 | Engine content store | Works | `RbxStorage` is a real SQLite database; cache hits rise across launches, so assets are not refetched every session |
 | Clean shutdown | Works | Full pause, stop and destroy sequence, seen in the engine's own log |
-| Signing in | Works | Quick login, or a password. A password with a two-step code works since 0.33.0, confirmed by a user ([#83](https://github.com/luohoa97/cordial/issues/83)). One of Roblox's checks may not respond, see [What is broken](#what-is-broken) |
+| Signing in | Works | Quick login, or a password. A password with a two-step code works since 0.33.0, confirmed by a user ([#83](https://github.com/luohoa97/cordial/issues/83)). Taking over [your browser's sign-in](settings.md#sign-in-with-your-browser) is new, and confirmed with one real account so far. One of Roblox's checks may not let you through, see [What is broken](#what-is-broken) |
 | Staying signed in | Works | Your sign-in is kept in the desktop keyring, or in a private file where there is no usable keyring. **Settings → Roblox → Saved sign-in** changes that; close Roblox first. Cordial (rosemary) keeps its own copy, which this does not move |
 | Profiles | Works | One per account, from the button at the left of the header bar ([Settings and profiles](settings.md#profiles)) |
 | Two accounts at once | Works | Two profiles, two instances, side by side; budget about 1.5 GB of memory each ([ADR-012](adr/ADR-012-profiles-and-instances.md)) |
@@ -43,6 +43,7 @@ which runs Roblox's macOS client, is experimental, x86-64 only and opt-in; see
 | Audio | Works | Sound in an experience, from real play |
 | Voice chat | Works | In a real game, on 0.15.0 |
 | Feral GameMode | Works | Registered while the client runs |
+| Screen stays on in a game | Wayland only | Released on the home page and when minimised. Seen to hold in a joined game on KWin, without waiting for the screen to turn off ([ADR-091](adr/ADR-091-the-screen-is-held-by-the-wayland-idle-inhibitor.md)) |
 | Asset overlays | Works | Custom textures, sounds and fonts; non-destructive, remove the file and the original returns ([asset-overrides](asset-overrides.md)) |
 | Launching from the shell | Works | Finds a build, or explains how to get one |
 
@@ -66,7 +67,7 @@ rate** picks another target, from 30 to 240
 ## What is broken
 
 The bugs you are most likely to meet. The
-[0.37.3 notes](releases/v0.37.3.md#what-is-still-broken) start the full list, which
+[0.37.5 notes](releases/v0.37.5.md#what-is-still-broken) start the full list, which
 continues in the older notes they link.
 
 - **Roblox can crash while starting or when joining a game.** 0.37.1 removed one
@@ -75,9 +76,11 @@ continues in the older notes they link.
   fixed. Update and start it again. If it still crashes, open an issue with the
   text from the crash page. A start that freezes is restarted by itself, up to
   twice.
-- **The "press and hold" check when signing in may not respond**, mostly on
-  NVIDIA, or may keep asking you to try again. Use quick login, or sign in on
-  Cordial (rosemary). To report it, close the check first, then use **Report a
+- **The "press and hold" check when signing in may not let you through.** It may
+  not respond, mostly on NVIDIA, or it may say "please try again" after a full
+  hold, which has been seen on NVIDIA, AMD and Intel. Holding again has not
+  helped in any case we have a log of. Use quick login, or sign in on Cordial
+  (rosemary). To report it, close the check first, then use **Report a
   Problem → Save logs…** and add the file to an issue. It says how each press
   went and whether the check was completed.
 - **Roblox's web windows do not open on X11**, including inside gamescope. That
@@ -97,6 +100,7 @@ continues in the older notes they link.
   ([#117](https://github.com/luohoa97/cordial/issues/117)). One report, from an Apple M2. The reporter got it back with
   two [FastFlags](fastflags.md): `DFIntMinSoundStreamSizeBytes` and
   `DFIntMinSoundCompressedStreamSizeBytes`, both set to `2147483647`.
+  0.37.4 should fix it on ARM (`INFERRED`); if it does, you can remove them.
 - **Some games show no thumbstick when you play with your fingers** on a computer
   that also has a keyboard and mouse. Set **Settings → General → Report
   touchscreen** to **Always**. The opposite, a phone layout while you use a mouse,
@@ -111,8 +115,7 @@ continues in the older notes they link.
 - **VR can have a low frame rate** ([Playing in VR](vr.md#what-is-broken-or-untested)). 0.37.3 turns on a fix for one
   eye's picture being higher than the other's
   ([#154](https://github.com/luohoa97/cordial/issues/154)). If you still see that, add your log there.
-- **On Cordial (rosemary), MangoHUD does not show**
-  ([#274](https://github.com/luohoa97/cordial/issues/274)). If the mouse is not held in place on sway or KDE, or
+- **On Cordial (rosemary)**, if the mouse is not held in place on sway or KDE, or
   the cursor is not centred in first person, update Rosemary to 0.5.32 on the
   Version page. Those fixes were only tried with a simulated mouse ([#413](https://github.com/luohoa97/cordial/issues/413)).
 
@@ -131,7 +134,7 @@ continues in the older notes they link.
 - **Full-resolution drawing on GNOME**, and third-person camera speed on a scaled
   display.
 - **A keyboard or mouse plugged in after the start, on GNOME.**
-- **Sound coming back after PipeWire or PulseAudio restarts**, in a real game.
+- **Sound coming back after PulseAudio itself restarts**, in a real game. With PipeWire it does.
 - **The Saved sign-in setting with KWallet or KeePassXC.**
 
 <!-- cards -->

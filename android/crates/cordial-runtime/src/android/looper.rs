@@ -532,6 +532,12 @@ pub fn pump(duration: std::time::Duration, game_activity_handle: Option<i64>) {
             let _ = watch_input_fd(fd);
         }
     }
+    // And GTK's main context, where every message from a web page's process
+    // lands. Only on Wayland, where each turn below iterates it: watched and not
+    // iterated, it would stay readable and spin. X11 has no web windows.
+    if watching && super::backend_is_wayland() && !watch_glib_wakeups(&gtk4::glib::MainContext::default()) {
+        tracing::debug!(target: "looper", "GLib's wakeup descriptor was not found; web pages will wait on the poll timeout");
+    }
 
     // Measurement instrumentation, off unless `CORDIAL_INSTR` is set.
     let instr = std::env::var_os("CORDIAL_INSTR").is_some();
@@ -900,8 +906,8 @@ pub fn pump(duration: std::time::Duration, game_activity_handle: Option<i64>) {
         if let Some(handle) = game_activity_handle {
             super::pump_input_events(handle);
             // Applied on the pump thread, the only one that has ever called the
-            // engine's input natives. A no-op unless `CORDIAL_DEV_CONTROL` is
-            // set.
+            // engine's input natives. Nothing is queued unless
+            // `CORDIAL_DEV_CONTROL` is set or the VR keyboard is typing.
             crate::devctl::apply_queued(handle);
             // A new game's DataModel has seen no input, and the movement controls
             // it binds at spawn depend on some. `due` is a cheap counter
@@ -968,15 +974,16 @@ pub fn pump(duration: std::time::Duration, game_activity_handle: Option<i64>) {
             if super::input::keepalive_wanted(policy, observed, visible) {
                 super::input::idle_keepalive();
             }
+            super::wayland::hold_screen(cordial_linker_sys::game_activity::in_experience(), observed, visible);
             // Gamepads, from the host's joydev nodes, on unless
             // `CORDIAL_GAMEPAD=0`. Outside the keepalive gate: backgrounding
             // should not drop a button press.
             super::gamepad::poll();
         } else {
             super::pump_window_only();
-            // The control socket under `--app-bridge`, with handle 0, which AGDK
-            // entry points refuse by name; the plain JNI natives each verb also
-            // drives need none.
+            // The control socket and the VR keyboard under `--app-bridge`, with
+            // handle 0, which AGDK entry points refuse by name; the plain JNI
+            // natives each verb also drives need none.
             crate::devctl::apply_queued(0);
         }
         let wayland = super::backend_is_wayland();
@@ -1240,6 +1247,43 @@ fn watch_input_fd(fd: c_int) -> bool {
         publish_registrations(l, &regs);
     }
     true
+}
+
+/// End the wait when another thread queues work on `context`, which this thread
+/// must own and iterate every turn: the descriptor stays readable until it does.
+///
+/// Without this such work waited for the poll to time out. A web page that asks
+/// the UI process something, as reading `window.outerWidth` does, stood still
+/// for 50 ms each time, and for 17 ms while frame callbacks were arriving.
+fn watch_glib_wakeups(context: &gtk4::glib::MainContext) -> bool {
+    use gtk4::glib::{ffi, translate::ToGlibPtr};
+    // GLib does not say which descriptor is its own, so wake it and look.
+    context.wakeup();
+    let mut fds = [ffi::GPollFD { fd: -1, events: 0, revents: 0 }; 16];
+    let mut timeout = 0;
+    // SAFETY: the context is live and `fds` is an array of the length passed.
+    // Not `g_main_context_prepare`, which has GDK reserve a Wayland read that
+    // only a matching `check` gives back.
+    let n = unsafe {
+        ffi::g_main_context_query(
+            context.to_glib_none().0,
+            c_int::MAX,
+            &mut timeout,
+            fds.as_mut_ptr(),
+            fds.len() as c_int,
+        )
+    };
+    let n = (n.max(0) as usize).min(fds.len());
+    // SAFETY: `GPollFD` is laid out as `pollfd` by GLib's contract, `n` is within
+    // the array, and a zero timeout only looks.
+    unsafe { libc::poll(fds.as_mut_ptr().cast(), n as libc::nfds_t, 0) };
+    fds[..n]
+        .iter()
+        .filter(|p| p.revents as c_int & libc::POLLIN as c_int != 0)
+        .find(|p| {
+            std::fs::read_link(format!("/proc/self/fd/{}", p.fd)).is_ok_and(|l| l.ends_with("anon_inode:[eventfd]"))
+        })
+        .is_some_and(|p| watch_input_fd(p.fd))
 }
 
 /// The ident for the display connection. Nothing reads it: the pump ignores the
@@ -1895,6 +1939,30 @@ mod tests {
         assert!(!detail().contains(&format!("{fd}:42:-")), "a removed fd is still listed: {}", detail());
         // SAFETY: closing the descriptor this test opened.
         unsafe { close(fd) };
+    }
+
+    /// Its own context, because GTK may own the default one in another test.
+    #[test]
+    fn work_queued_for_gtk_ends_the_wait_and_iterating_clears_it() {
+        let context = gtk4::glib::MainContext::new();
+        let _owned = context.acquire().unwrap();
+        looper_prepare(0);
+        assert!(watch_glib_wakeups(&context));
+        while context.iteration(false) {}
+
+        let from_another_thread = context.clone();
+        let sender = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            from_another_thread.invoke(|| {});
+        });
+        let start = std::time::Instant::now();
+        looper_poll_once(5000, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut());
+        assert!(start.elapsed().as_millis() < 1000, "the wait ran out: {:?}", start.elapsed());
+        sender.join().unwrap();
+
+        while context.iteration(false) {}
+        // Left readable, this would make the pump spin.
+        assert_eq!(looper_poll_once(0, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()), POLL_TIMEOUT);
     }
 
     #[test]

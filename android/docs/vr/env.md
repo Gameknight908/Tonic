@@ -15,6 +15,7 @@ of them. `cordial-run --help` lists the translator's own beside the rest.
 | `CORDIAL_DEVICE_PROFILE` | Not new, but `--guest-arm64` defaults it to `meta-quest`; `pc-windows-11` is the control that left `VREnabled` false. |
 | `CORDIAL_NO_OPENXR=1` | No host OpenXR loader: every OpenXR call answers as on a machine without one. |
 | `CORDIAL_NO_XR_MIRROR=1` | No left-eye mirror in the desktop window. |
+| `CORDIAL_NO_XR_KEYBOARD=1` | No on-screen keyboard for text boxes; the engine's OpenXR calls pass unchanged ([ADR-092](../adr/ADR-092-the-vr-keyboard-is-a-layer-cordial-draws.md)). |
 | `CORDIAL_NO_MAQUETTES_INIT=1` | Does not call `initMaquettesSDK` after `StartApp` under `--app-bridge`. |
 | `CORDIAL_NO_GAME_LAUNCH=1` | Does not answer `Game.launch`, so a Play press or deep link does not join (play-button.md). |
 | `CORDIAL_NO_GAME_LIFECYCLE=1` | Does not play `ExperienceSession`'s start and end around a game. |
@@ -38,7 +39,7 @@ of them. `cordial-run --help` lists the translator's own beside the rest.
 | `CORDIAL_GUEST_CODE_CACHE_MIB=<n>` | Each Jit's code cache size. |
 | `CORDIAL_GUEST_UNSAFE_FP=nan,recip,fma` | dynarmic's inexact floating-point optimisations; measured no gain (§9.8). |
 | `CORDIAL_GUEST_TLS_KEYS=host` | `pthread_getspecific`/`setspecific` through host stubs rather than guest code (§9.8). |
-| `CORDIAL_GUEST_STRING=host` | Short `memcpy`/`memmove`/`memset`/`memcmp` through host stubs rather than guest code (§9.9). |
+| `CORDIAL_GUEST_STRING=host` | Short `memcpy`/`memmove`/`memset`/`memcmp`, and `strlen`, through host stubs rather than guest code (§9.9, §9.13). |
 | `CORDIAL_GUEST_CLOCK=host` | `clock_gettime(CLOCK_MONOTONIC)` through a host stub rather than the guest counter (§9.9). |
 | `CORDIAL_GUEST_OMIT=<a,b>` | Leaves those imports unanswered. |
 | `CORDIAL_GUEST_THREADS=0` | Every guest `pthread_create` fails with `EAGAIN`. |

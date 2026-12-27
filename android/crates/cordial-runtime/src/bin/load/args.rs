@@ -139,8 +139,9 @@ env:
                                      blurrier
   CORDIAL_PLATFORM_NAME=<name>       what Cordial answers when the engine asks
                                      which platform it is on. Defaults to the
-                                     device profile's: Windows for pc-windows-11,
-                                     Android for android-tablet and roblox-app;
+                                     device profile's: Android for roblox-app (the
+                                     default) and android-tablet, Windows for
+                                     pc-windows-11;
                                      =Linux is the previous client. See
                                      docs/analysis/platform-identity.md
   CORDIAL_WHEEL_SCALE=<f>            scroll wheel detents per notch (default 1);
@@ -170,6 +171,9 @@ env:
                                      loader, forcing the GLES2/EGL fallback
                                      path Roblox uses when dlopen(libvulkan)
                                      fails
+  CORDIAL_GPU=<vendor:device[@pci]>  show Roblox this graphics card alone, as
+                                     Settings does: 10de:2882, with
+                                     @0000:01:00.0 between two of one model
   CORDIAL_PRESENT_MODE=<m>           swapchain present mode: auto (the default;
                                      MAILBOX when the driver advertises it --
                                      responsive, and it costs power; 'fifo'
@@ -231,7 +235,8 @@ env:
                                      to RGBA8 instead of re-encoding it as
                                      BC1/BC3, at 4 to 8 times the video memory.
                                      BC is the default below 7 GiB of video
-                                     memory only. Same ADR
+                                     memory, and on a card that has run out of
+                                     it before. Same ADR
   CORDIAL_FORCE_ETC_BC=1             re-encode as BC1/BC3 whatever the video
                                      memory; CORDIAL_NO_ETC_BC wins if both set
   CORDIAL_NO_GPU_ETC2=1             do not set vk_require_etc2=true for Mesa

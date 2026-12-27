@@ -96,6 +96,15 @@ pub fn evaluate(uri: &str) -> UriPolicy {
     }
 }
 
+/// Whether `uri`, refused by [`evaluate`], may still load in a frame inside a page.
+///
+/// A page builds these two itself, out of bytes it already has, and any browser
+/// shows them in a frame. As the page itself they stay refused: the window would
+/// show content with no host to name. A frame is given no bridge either way.
+pub fn allowed_in_a_frame(uri: &str) -> bool {
+    gtk4::glib::Uri::peek_scheme(uri).is_some_and(|scheme| ["blob", "data"].contains(&scheme.as_str()))
+}
+
 /// The largest bridge message accepted, in bytes (mocktail's figure). The page
 /// chooses the length, so without a cap it could make the client allocate until
 /// it dies.
@@ -116,9 +125,9 @@ pub fn bridge_message_acceptable(policy: &UriPolicy, len: usize) -> Result<(), &
 }
 
 /// The path of `uri` for a log line: no query or fragment, and any segment that
-/// is not a short plain word replaced by `<id>`, since either can carry a ticket
-/// or an identifier (`docs/analysis/webview-surface.md` section 4). What is left
-/// says which page was asked for.
+/// is not a short plain word or an API version replaced by `<id>`, since either
+/// can carry a ticket or an identifier (`docs/analysis/webview-surface.md`
+/// section 4). What is left says which page was asked for.
 pub fn loggable_path(uri: &str) -> String {
     let Ok(parsed) = gtk4::glib::Uri::parse(uri, gtk4::glib::UriFlags::NONE) else {
         return "(unparseable)".into();
@@ -130,13 +139,18 @@ pub fn loggable_path(uri: &str) -> String {
     let word = |segment: &str| {
         segment.len() <= 32 && segment.bytes().all(|b| b.is_ascii_alphabetic() || b == b'-' || b == b'_')
     };
+    // Hidden, the version made `/v2/captcha` read as a captcha with somebody's
+    // identifier in its address (#293).
+    let version = |segment: &str| {
+        segment.strip_prefix('v').is_some_and(|n| matches!(n.len(), 1 | 2) && n.bytes().all(|b| b.is_ascii_digit()))
+    };
     let mut shown: Vec<&str> = Vec::new();
     for (index, segment) in path.split('/').enumerate() {
         if index >= 9 {
             shown.push("...");
             break;
         }
-        shown.push(if segment.is_empty() || word(segment) { segment } else { "<id>" });
+        shown.push(if segment.is_empty() || word(segment) || version(segment) { segment } else { "<id>" });
     }
     shown.join("/")
 }
@@ -177,6 +191,10 @@ mod tests {
             loggable_path("https://www.roblox.com/challenge/0f8fad5b-d9cb-469f-a165-70867728950e"),
             "/challenge/<id>"
         );
+        assert_eq!(loggable_path("https://apis.roblox.com/v2/captcha"), "/v2/captcha");
+        for hidden in ["v123", "v1a", "2"] {
+            assert_eq!(loggable_path(&format!("https://apis.roblox.com/{hidden}/captcha")), "/<id>/captcha");
+        }
         assert_eq!(loggable_path("https://www.roblox.com"), "/");
         assert_eq!(loggable_path("not a uri"), "(unparseable)");
     }
@@ -309,6 +327,28 @@ mod tests {
     fn other_schemes_do_not_sneak_through() {
         for uri in ["file:///etc/passwd", "javascript:alert(1)", "data:text/html,<b>x"] {
             assert!(!evaluate(uri).allowed, "{uri}");
+        }
+    }
+
+    #[test]
+    fn only_what_a_page_builds_itself_is_let_into_a_frame() {
+        for uri in ["blob:https://www.roblox.com/0f8f", "data:text/html,<b>x", "DATA:text/html,x"] {
+            assert!(allowed_in_a_frame(uri), "{uri}");
+            let page = evaluate(uri);
+            assert!(!page.allowed && !page.privileged_bridge_allowed, "{uri}");
+        }
+        for uri in [
+            "http://www.roblox.com/",
+            "https://www.roblox.com:8443/",
+            "https://www.roblox.com@evil.example/",
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "about:config",
+            "roblox://placeId=1",
+            "",
+            "blob",
+        ] {
+            assert!(!allowed_in_a_frame(uri), "{uri}");
         }
     }
 

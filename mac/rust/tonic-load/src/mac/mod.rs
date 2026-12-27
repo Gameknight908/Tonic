@@ -16,6 +16,7 @@ mod more;
 mod net;
 mod posix;
 mod runtime;
+mod small;
 mod stdio;
 mod threads;
 mod wide;
@@ -35,6 +36,7 @@ pub extern "C" fn tonic_mac_symbols(define: extern "C" fn(*mut c_void, *const c_
         net::symbols(),
         posix::symbols(),
         runtime::symbols(),
+        small::symbols(),
         stdio::symbols(),
         threads::symbols(),
         wide::symbols(),

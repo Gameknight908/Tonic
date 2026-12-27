@@ -327,8 +327,11 @@ extern "C" int tonic_load(const char* executable, const char* system_root, bool 
         std::printf("loaded %s at %#llx\n", image.path.c_str(),
                     static_cast<unsigned long long>(image.header_address));
     }
-    std::printf("imports still to implement: %zu\n", linker.unbound_imports().size());
-    if (std::getenv("TONIC_LIST") != nullptr) {
+    // Named in every log: the first call to one of these stops the program.
+    std::printf("imports still to implement: %zu:", linker.unbound_imports().size());
+    for (const auto& import : linker.unbound_imports()) std::printf(" %s", import.symbol.c_str());
+    std::printf("\n");
+    if (std::getenv("TONIC_LIST") != nullptr) {  // ci/check-windows.sh reads these
         for (const auto& import : linker.unbound_imports()) {
             std::printf("UNBOUND %s %s\n", import.library.c_str(), import.symbol.c_str());
         }

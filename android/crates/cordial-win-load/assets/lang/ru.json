@@ -117,8 +117,6 @@
 "Leave empty to show as Tonic, or use your own Discord application.": "Оставьте пустым, чтобы отображаться как Tonic, или укажите своё приложение Discord.",
 "Application ID": "ID приложения",
 "Troubleshooting": "Устранение неполадок",
-"Writes timings.log in the log folder while you play, to find what makes it slow. Slows the game a little, so turn it off afterwards.": "Пишет timings.log в папку журналов во время игры, чтобы найти причину тормозов. Немного замедляет игру, потом выключите.",
-"Timing log": "Журнал таймингов",
 "Updates": "Обновления",
 "Fetches new versions when you press Play.": "Загружает новые версии при нажатии «Играть».",
 "Update Roblox automatically": "Обновлять Roblox автоматически",

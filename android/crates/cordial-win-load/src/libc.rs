@@ -527,14 +527,17 @@ const PROPERTIES: &[(&str, &str)] = &[
 /// Bytes of memory the guest is told the machine has.
 const MEMORY: u64 = 8 << 30;
 
-/// Prints a line the first time only. The engine asks for some things it is
-/// refused thousands of times, which buried the rest of the log.
+/// A line for the detailed log, the first time only: the engine asks for some
+/// things it is refused thousands of times.
 pub(crate) fn say_once(line: String) {
+    if !crate::logs::detailed() {
+        return;
+    }
     static SAID: std::sync::Mutex<Option<std::collections::HashSet<String>>> = std::sync::Mutex::new(None);
     let Ok(mut said) = SAID.lock() else { return };
     let said = said.get_or_insert_default();
     if said.len() < 2000 && said.insert(line.clone()) {
-        println!("{line}");
+        crate::logs::detail(line);
     }
 }
 
@@ -596,7 +599,7 @@ fn process(name: &str) -> Option<Handler> {
             }
             4 | 15 | 41 | 42 | 0x5356_4d41 => 0,
             other => {
-                println!("prctl({other}) refused");
+                crate::logs::detail(format_args!("prctl({other}) refused"));
                 set_errno(EINVAL);
                 FAIL
             }
@@ -626,7 +629,7 @@ fn process(name: &str) -> Option<Handler> {
         "__cxa_atexit" | "__cxa_thread_atexit_impl" => simple(|_| 0),
         "__cxa_finalize" => void(|_| {}),
         "__android_log_write" => simple(|c| {
-            println!("[engine] {}: {}", text(c.x(1)), text(c.x(2)));
+            crate::logs::engine(&text(c.x(1)), &text(c.x(2)));
             1
         }),
         "arc4random_buf" => void(|c| {
@@ -846,7 +849,7 @@ fn dynamic(name: &str) -> Option<Handler> {
             match HERE.iter().position(|n| *n == base) {
                 Some(i) => 0x1000 + i as u64,
                 None => {
-                    println!("dlopen({file}) -> not available");
+                    crate::logs::detail(format_args!("dlopen({file}) -> not available"));
                     *ERROR.lock().unwrap() = Some(format!("dlopen failed: library \"{file}\" not found"));
                     0
                 }
@@ -860,7 +863,7 @@ fn dynamic(name: &str) -> Option<Handler> {
                 guest::SYMBOLS.lock().unwrap().get(&symbol).copied()
             };
             found.unwrap_or_else(|| {
-                println!("dlsym({symbol}) -> not found");
+                crate::logs::detail(format_args!("dlsym({symbol}) -> not found"));
                 *ERROR.lock().unwrap() = Some(format!("undefined symbol: {symbol}"));
                 0
             })

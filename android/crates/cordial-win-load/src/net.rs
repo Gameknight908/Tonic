@@ -833,7 +833,7 @@ pub fn find(name: &str) -> Option<Handler> {
                     Ok(0)
                 }
                 other => {
-                    println!("ioctl({other:#x}) refused");
+                    crate::logs::detail(format_args!("ioctl({other:#x}) refused"));
                     Err(25)
                 }
             }

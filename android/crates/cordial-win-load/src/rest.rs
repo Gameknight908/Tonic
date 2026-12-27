@@ -759,7 +759,7 @@ fn system(name: &str) -> Option<Handler> {
             0
         }),
         "__android_log_buf_write" => simple(|c| {
-            println!("[engine] {}: {}", text(c.x(2)), text(c.x(3)));
+            crate::logs::engine(&text(c.x(2)), &text(c.x(3)));
             1
         }),
         "openlog" | "closelog" | "syslog" | "tzset" | "__register_atfork" => answer(0),

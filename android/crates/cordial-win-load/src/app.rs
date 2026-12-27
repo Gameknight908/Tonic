@@ -206,6 +206,8 @@ fn client() -> Result<PathBuf, String> {
 }
 
 fn launch(settings: &Settings, account: u32, (library, apk): &(PathBuf, PathBuf), log: &Path) -> Result<Child, String> {
+    // The run before this one is kept, to compare with.
+    let _ = fs::rename(log, log.with_extension("previous.log"));
     let out = fs::File::create(log).map_err(|e| format!("{}: {e}", log.display()))?;
     let err = out.try_clone().map_err(|e| e.to_string())?;
     let mut run = Command::new(client()?);

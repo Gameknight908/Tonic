@@ -211,7 +211,7 @@ fn close_window() {
 }
 
 fn step(name: &str, run: impl FnOnce() -> Result<(), String>) {
-    println!("STEP {name}");
+    crate::logs::detail(format_args!("STEP {name}"));
     let _ = std::io::stdout().flush();
     if let Err(e) = run() {
         println!("STEP {name} FAILED: {e}");

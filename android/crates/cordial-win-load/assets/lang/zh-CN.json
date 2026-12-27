@@ -117,8 +117,6 @@
 "Leave empty to show as Tonic, or use your own Discord application.": "留空则显示为 Tonic，也可以使用自己的 Discord 应用。",
 "Application ID": "应用 ID",
 "Troubleshooting": "故障排查",
-"Writes timings.log in the log folder while you play, to find what makes it slow. Slows the game a little, so turn it off afterwards.": "游玩时在日志文件夹写入 timings.log，用于找出卡顿原因。会让游戏略慢，之后请关闭。",
-"Timing log": "耗时日志",
 "Updates": "更新",
 "Fetches new versions when you press Play.": "点击开始时获取新版本。",
 "Update Roblox automatically": "自动更新 Roblox",

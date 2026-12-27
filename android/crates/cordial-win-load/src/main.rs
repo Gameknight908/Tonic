@@ -28,6 +28,7 @@ mod graphics;
 mod input;
 mod guest;
 mod libc;
+mod logs;
 mod net;
 mod packs;
 mod perf;
@@ -109,26 +110,29 @@ fn main() -> ExitCode {
 }
 
 fn run(path: &str, apk: Option<&str>) -> Result<(), String> {
+    let debug = if logs::detailed() { ", debug log on" } else { "" };
+    println!("Tonic build {}{debug}", env!("CARGO_PKG_VERSION"));
+    logs::detail("started");
     let file = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
     let mut canary = [0u8; 8];
     getrandom::getrandom(&mut canary).map_err(|e| e.to_string())?;
     // bionic keeps the canary's low byte zero so a string read cannot leak it.
     let canary = u64::from_le_bytes(canary) & !0xff;
-    let timings = perf::asked_for();
-    if timings {
+    let detailed = logs::detailed();
+    if detailed {
         cordial_guest::timing::turn_on();
     }
     let rt = Runtime::new(Options {
         stack_guard: canary,
         monitor: MonitorMode::Ignore,
-        profile: timings,
+        profile: detailed,
         // NaNs as x86 makes them, as console emulators run ARM games: saves a
         // check after every floating-point instruction.
         unsafe_fp: UNSAFE_FP_INACCURATE_NAN,
         ..Options::default()
     });
     timer::fine();
-    if timings {
+    if detailed {
         perf::start(rt.clone());
     }
     perf::watch();

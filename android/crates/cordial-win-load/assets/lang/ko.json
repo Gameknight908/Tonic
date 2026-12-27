@@ -117,8 +117,6 @@
 "Leave empty to show as Tonic, or use your own Discord application.": "비워 두면 Tonic으로 표시됩니다. 직접 만든 Discord 애플리케이션도 쓸 수 있습니다.",
 "Application ID": "애플리케이션 ID",
 "Troubleshooting": "문제 해결",
-"Writes timings.log in the log folder while you play, to find what makes it slow. Slows the game a little, so turn it off afterwards.": "플레이하는 동안 로그 폴더에 timings.log를 써서 느려지는 원인을 찾습니다. 게임이 조금 느려지니 끝나면 끄세요.",
-"Timing log": "타이밍 로그",
 "Updates": "업데이트",
 "Fetches new versions when you press Play.": "플레이를 누르면 새 버전을 받습니다.",
 "Update Roblox automatically": "Roblox 자동 업데이트",

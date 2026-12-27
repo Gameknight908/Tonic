@@ -156,7 +156,7 @@ fn name_card(physical: *mut c_void) {
         f(physical, raw.as_mut_ptr());
         let bytes: Vec<u8> = raw.iter().flat_map(|w| w.to_le_bytes()).skip(20).take(256).collect();
         let name = CStr::from_bytes_until_nul(&bytes).map(CStr::to_string_lossy).unwrap_or_default();
-        println!("graphics: drawing on {name}");
+        println!("[tonic] renderer: Vulkan, {name}");
     });
 }
 

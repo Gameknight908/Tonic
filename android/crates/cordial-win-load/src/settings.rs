@@ -182,8 +182,8 @@ impl Settings {
         if self.on("depth_shaders") && shaders::installed() {
             shaders::apply(run, self.word("shader_key"), self.word("language"));
         }
-        if self.on("timings") {
-            run.env("TONIC_TIMINGS", "1");
+        if self.on("debug") {
+            run.env("TONIC_DEBUG", "1");
         }
         for (key, name) in
             [("mouse_lock", "TONIC_MOUSE_LOCK"), ("raw_mouse", "TONIC_RAW_MOUSE"), ("gamepad", "TONIC_GAMEPAD")]

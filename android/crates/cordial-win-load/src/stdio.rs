@@ -349,12 +349,12 @@ pub fn find(name: &str) -> Option<Handler> {
         }
         "__android_log_print" => simple(|c| {
             let t = unsafe { render(c, 2, false) };
-            println!("[engine] {}: {}", text(c.x(1)), String::from_utf8_lossy(&t));
+            crate::logs::engine(&text(c.x(1)), &String::from_utf8_lossy(&t));
             1
         }),
         "__android_log_vprint" => simple(|c| {
             let t = unsafe { render(c, 2, true) };
-            println!("[engine] {}: {}", text(c.x(1)), String::from_utf8_lossy(&t));
+            crate::logs::engine(&text(c.x(1)), &String::from_utf8_lossy(&t));
             1
         }),
         "puts" => simple(|c| {

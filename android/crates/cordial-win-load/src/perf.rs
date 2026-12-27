@@ -1,35 +1,24 @@
-//! The timing log: every few seconds, where the time went, written to
-//! `logs/timings.log`. Turned on by the "Timing log" setting. It holds
-//! numbers, imported function names and the game's thread names, nothing
-//! about the person or what they play.
+//! How fast the game is, in the log as the Mac client writes it, every five
+//! seconds; with "Detailed log" on, where the time went as well. Numbers,
+//! imported function names and the game's thread names, nothing about the
+//! person or what they play.
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
-use std::io::Write as _;
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use cordial_guest::{timing, Runtime};
 
-use crate::paths;
+use crate::logs::detail;
 
 const EVERY: Duration = Duration::from_secs(5);
 
-pub fn asked_for() -> bool {
-    std::env::var_os("TONIC_TIMINGS").is_some_and(|v| v == "1")
-}
-
-/// Starts writing. A file that cannot be written means no log, not no game.
+/// Adds where the time went to the log, every five seconds: the "Detailed
+/// log" setting.
 pub fn start(rt: Arc<Runtime>) {
-    let dir = paths::base().join("logs");
-    let path = dir.join("timings.log");
-    let file = std::fs::create_dir_all(&dir).and_then(|()| std::fs::File::create(&path));
-    let mut file = match file {
-        Ok(f) => f,
-        Err(e) => return println!("no timing log: {}: {e}", path.display()),
-    };
-    let _ = writeln!(file, "{}", header());
+    detail(header());
     std::thread::spawn(move || {
         let start = Instant::now();
         let mut last = (Instant::now(), Totals::take(&rt));
@@ -37,11 +26,9 @@ pub fn start(rt: Arc<Runtime>) {
             std::thread::sleep(EVERY);
             let now = (Instant::now(), Totals::take(&rt));
             let seconds = now.0.duration_since(last.0).as_secs_f64();
-            let mut text = format!("\n== at {:.0} s ({seconds:.1} s)\n", start.elapsed().as_secs_f64());
+            let mut text = format!("== at {:.0} s ({seconds:.1} s)\n", start.elapsed().as_secs_f64());
             report(&mut text, &last.1, &now.1, seconds, timing::take_frames());
-            if file.write_all(text.as_bytes()).and_then(|()| file.flush()).is_err() {
-                return;
-            }
+            text.lines().for_each(detail);
             last = now;
         }
     });
@@ -49,7 +36,7 @@ pub fn start(rt: Arc<Runtime>) {
 
 fn header() -> String {
     let cores = std::thread::available_parallelism().map_or(0, |n| n.get());
-    let mut out = format!("Tonic timing log, {cores} logical processors");
+    let mut out = format!("timing: {cores} logical processors");
     for name in ["TONIC_FPS", "CORDIAL_WIN_PRESENT", "TONIC_WINDOW", "TONIC_PERFORMANCE", "TONIC_PRIORITY"] {
         if let Ok(v) = std::env::var(name) {
             let _ = write!(out, ", {name}={v}");
@@ -58,21 +45,23 @@ fn header() -> String {
     out
 }
 
-/// How often the log that is always written says how fast the game is.
-const SPEED_EVERY: Duration = Duration::from_secs(30);
+/// Whether a game is on screen, for the speed line.
+pub static IN_GAME: AtomicBool = AtomicBool::new(false);
 
-/// Writes a line on speed to the ordinary log now and then, so that a log sent
-/// by someone who finds it slow says how slow, and what was busy.
+/// Says what this run is, then how fast it is going every five seconds, so
+/// that a log sent by someone who finds it slow says how slow.
 pub fn watch() {
     let cores = std::thread::available_parallelism().map_or(0, |n| n.get());
     let cap = std::env::var("TONIC_FPS").unwrap_or_else(|_| "Roblox's own".into());
-    let mode = std::env::var("TONIC_PERFORMANCE").unwrap_or_else(|_| "standard".into());
-    let shaders = if std::env::var_os("VK_INSTANCE_LAYERS").is_some() { "installed" } else { "not installed" };
-    println!("speed: {cores} logical processors, frame cap {cap}, performance {mode}, shaders {shaders}");
+    let mode = std::env::var("TONIC_PERFORMANCE").unwrap_or_else(|_| "balanced".into());
+    let shaders = if std::env::var_os("VK_INSTANCE_LAYERS").is_some() { "on" } else { "off" };
+    println!("[tonic] processor: {cores} logical processors");
+    println!("[tonic] settings: frame rate limit {cap}, performance {mode}");
+    println!("[tonic] shaders: {shaders}");
     std::thread::spawn(move || {
         let mut last = (Instant::now(), process_cpu(), game_threads());
         loop {
-            std::thread::sleep(SPEED_EVERY);
+            std::thread::sleep(EVERY);
             let now = (Instant::now(), process_cpu(), game_threads());
             let seconds = now.0.duration_since(last.0).as_secs_f64();
             let busiest = now
@@ -87,7 +76,7 @@ pub fn watch() {
                 speed_line(frames, seconds, share(now.1.saturating_sub(last.1)), share(busiest), cores)
             {
                 let (width, height) = crate::android::size();
-                println!("{line}; window {width}x{height}");
+                println!("{line}, window {width}x{height}");
             }
             last = now;
         }
@@ -98,20 +87,21 @@ fn game_threads() -> HashMap<i32, u64> {
     cordial_guest::guest_threads().iter().map(|t| (t.tid, thread_cpu(t.tid))).collect()
 }
 
-/// `busy` and `busiest` are in processors. Nothing drawn, nothing said.
+/// The Mac client's line, with what tells a busy processor from a busy card
+/// after it. `busy` and `busiest` are in processors. Nothing drawn, nothing
+/// said.
 fn speed_line(mut ms: Vec<f32>, seconds: f64, busy: f64, busiest: f64, cores: usize) -> Option<String> {
     if ms.is_empty() {
         return None;
     }
     ms.sort_by(f32::total_cmp);
     Some(format!(
-        "speed: {:.0} frames a second; ms a frame: middle {:.1}, 99% under {:.1}; {} over {:.0} ms; \
-         processor {busy:.1} of {cores} busy, busiest thread {:.0}%",
+        "[tonic] fps: {:.1} (Vulkan{}), slowest frame {:.0} ms, middle {:.1} ms, processor {busy:.1} of {cores} busy, \
+         busiest thread {:.0}%",
         ms.len() as f64 / seconds,
+        if IN_GAME.load(Relaxed) { ", in game" } else { "" },
+        ms.last().copied().unwrap_or(0.0),
         percentile(&ms, 0.5),
-        percentile(&ms, 0.99),
-        ms.iter().filter(|&&t| t > timing::SLOW_MS).count(),
-        timing::SLOW_MS,
         busiest * 100.0,
     ))
 }
@@ -313,8 +303,11 @@ mod tests {
     fn the_speed_line_says_how_fast() {
         assert_eq!(speed_line(Vec::new(), 30.0, 1.0, 1.0, 12), None);
         let line = speed_line(vec![16.0, 40.0, 17.0, 15.0], 2.0, 4.25, 0.98, 12).unwrap();
-        assert!(line.starts_with("speed: 2 frames a second; ms a frame: middle 16.0, 99% under 40.0"), "{line}");
-        assert!(line.contains("1 over 33 ms; processor 4.2 of 12 busy, busiest thread 98%"), "{line}");
+        assert_eq!(
+            line,
+            "[tonic] fps: 2.0 (Vulkan), slowest frame 40 ms, middle 16.0 ms, processor 4.2 of 12 busy, \
+             busiest thread 98%"
+        );
     }
 
     #[test]

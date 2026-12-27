@@ -307,8 +307,7 @@ const PAGES = {
       text("discord_app", "Application ID", "Leave empty to show as Tonic, or use your own Discord application.", "Tonic's")]]] },
   advanced: { name: "Advanced", groups: [
     ["Troubleshooting", [
-      toggle("timings", "Timing log", "Writes timings.log in the log folder while you play, to find what makes it slow. " +
-        "Slows the game a little, so turn it off afterwards.")]],
+      toggle("debug", "Detailed log", "Writes much more to the log. Turn it on before repeating a problem.")]],
     ["Updates", [
       toggle("update_roblox", "Update Roblox automatically", "Fetches new versions when you press Play.", true),
       action("reinstall", "Reinstall Roblox", "Downloads the newest Roblox again on the next Play.", "Reinstall",

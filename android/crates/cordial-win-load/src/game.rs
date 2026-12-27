@@ -176,6 +176,7 @@ pub fn tick(e: &Engine) {
             Ok(code) => {
                 println!("game: the engine answered {code}");
                 crate::discord::playing(Some(for_others(&game)));
+                crate::perf::IN_GAME.store(true, std::sync::atomic::Ordering::Relaxed);
                 call(e, "nativeOnExperienceSessionResume");
                 call(e, "nativeOnFragmentStart");
             }
@@ -195,6 +196,7 @@ pub fn tick(e: &Engine) {
     }
     if left {
         crate::discord::playing(None);
+        crate::perf::IN_GAME.store(false, std::sync::atomic::Ordering::Relaxed);
         if std::env::var_os("CORDIAL_WIN_CLOSE_ON_LEAVE").is_some() {
             println!("game: left, closing as the settings say");
             crate::end(0);

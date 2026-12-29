@@ -197,8 +197,30 @@ mod window {
             if window.is_null() {
                 return None;
             }
+            center(window);
             ShowWindow(window, SW_SHOW);
             Some(window)
+        }
+    }
+
+    /// Put the window in the middle of its screen: Windows' own choice is up
+    /// and to the left.
+    fn center(window: HWND) {
+        // SAFETY: our own window, and structures of the sizes given.
+        unsafe {
+            let mut now: RECT = std::mem::zeroed();
+            let mut monitor: MONITORINFO = std::mem::zeroed();
+            monitor.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+            if GetWindowRect(window, &mut now) == 0
+                || GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &mut monitor) == 0
+            {
+                return;
+            }
+            let (work, width, height) = (monitor.rcWork, now.right - now.left, now.bottom - now.top);
+            // One larger than the screen keeps its title bar on it.
+            let x = ((work.left + work.right - width) / 2).max(work.left);
+            let y = ((work.top + work.bottom - height) / 2).max(work.top);
+            SetWindowPos(window, std::ptr::null_mut(), x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
         }
     }
 

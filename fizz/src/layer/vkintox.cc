@@ -4116,6 +4116,7 @@ namespace VKIntox
         static bool presentEffect = settingsManager.getEnableOnLaunch();
         static bool reloadPressed = false;
         static bool overlayPressed = false;
+        static bool wasHeld = false;
 
         std::shared_ptr<LogicalDevice> logicalDeviceShared;
         bool presentEffectSnapshot = false;
@@ -4167,6 +4168,23 @@ namespace VKIntox
             // armed and run on the first present where every swapchain's
             // in-flight effect submissions have completed.
             const bool held = shadersHeld();
+            if (wasHeld && !held && deviceForSettings)
+            {
+                // A game has loaded. Depth pictures tracked in the menus can be
+                // left over from another window size, which puts depth effects
+                // out of line with the game: forget them and look again, as
+                // after a resize.
+                Logger::info("game loaded: looking for its depth picture afresh");
+                deviceForSettings->activeDepthState = {};
+                deviceForSettings->pinnedDepthImageView = VK_NULL_HANDLE;
+                deviceForSettings->depthReallocPending = false;
+                armDepthTransitionHoldLocked(deviceForSettings, "game loaded");
+                depthRetryStates.erase(deviceForSettings);
+                for (auto& [_, sc] : swapchainMap)
+                    if (sc && sc->logicalDevice == deviceForSettings)
+                        sc->depthReallocPending = true;
+            }
+            wasHeld = held;
             if (deviceForSettings && deviceForSettings->pendingChainReload && !held)
             {
                 // Wait for the in-flight effect submissions instead of polling
@@ -4543,10 +4561,12 @@ namespace VKIntox
                 }
                 sc->depthReallocPending = false;
                 rebuiltThisPresent = true;
-                Logger::debug(std::string("deferred depth change rebuilt presented swapchain")
-                              + (hasDepthState(swapchainDepth) ? " with depth " : " without depth ")
-                              + std::to_string(swapchainDepth.extent.width) + "x"
-                              + std::to_string(swapchainDepth.extent.height));
+                Logger::info(std::string("deferred depth change rebuilt presented swapchain")
+                             + (hasDepthState(swapchainDepth) ? " with depth " : " without depth ")
+                             + std::to_string(swapchainDepth.extent.width) + "x"
+                             + std::to_string(swapchainDepth.extent.height) + ", window "
+                             + std::to_string(sc->imageExtent.width) + "x"
+                             + std::to_string(sc->imageExtent.height));
             }
 
             for (size_t presentIndex = 0; presentIndex < presentSwapchains.size(); ++presentIndex)

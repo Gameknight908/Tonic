@@ -307,17 +307,25 @@ namespace VKIntox
         }
 
         // If the candidate cache is stale or was populated before the current
-        // swapchain existed, inspect the live depth views directly.
+        // swapchain existed, inspect the live depth views directly. One of the
+        // window's own size comes before one that is only close to it: after a
+        // small resize the old pictures are still close.
+        bool found = false;
         for (const auto& [_, depth] : logicalDevice->depthViewStates)
         {
             if (!isQualifiedDepthStateForSwapchain(logicalDevice, depth, logicalSwapchain))
                 continue;
 
-            candidate = depth;
-            return true;
+            const bool exact = depth.extent.width == logicalSwapchain->imageExtent.width
+                && depth.extent.height == logicalSwapchain->imageExtent.height;
+            if (!found || exact)
+                candidate = depth;
+            found = true;
+            if (exact)
+                break;
         }
 
-        return false;
+        return found;
     }
 
     DepthState selectDepthStateFromRenderPassBegin(LogicalDevice* logicalDevice, const VkRenderPassBeginInfo* pRenderPassBegin)

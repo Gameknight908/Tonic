@@ -50,8 +50,19 @@ fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
+static AWAY: OnceLock<fn(Option<&Game>)> = OnceLock::new();
+
+/// Hands every change to `to` instead, for a process that cannot reach Discord
+/// itself. [`start`] then does nothing.
+pub fn forward(to: fn(Option<&Game>)) {
+    let _ = AWAY.set(to);
+}
+
 /// What is being played now; `None` for the menus.
 pub fn playing(game: Option<Game>) {
+    if let Some(to) = AWAY.get() {
+        return to(game.as_ref());
+    }
     if let Some(Ok(mut wanted)) = WANTED.get().map(Mutex::lock) {
         if wanted.game != game {
             *wanted = Wanted { game, since: now() };
@@ -236,7 +247,7 @@ fn run(client: Client, application: String, show: Show, fetch: Fetch) {
 /// Starts the line, if the settings ask for it.
 pub fn start(client: Client, settings: &Map<String, Value>, fetch: Fetch) {
     let on = |key: &str| settings.get(key).and_then(Value::as_bool);
-    if !cfg!(windows) || on("discord") != Some(true) {
+    if !cfg!(windows) || AWAY.get().is_some() || on("discord") != Some(true) {
         return;
     }
     if WANTED.set(Mutex::new(Wanted { game: None, since: now() })).is_err() {

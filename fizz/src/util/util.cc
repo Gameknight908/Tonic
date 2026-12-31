@@ -5,7 +5,9 @@
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fcntl.h>
 #include <iostream>
@@ -90,6 +92,17 @@ namespace VKIntox
         const std::string address(url);
         if (address.rfind("https://", 0) != 0 && address.rfind("http://", 0) != 0)
             return false;
+        // No quotes or spaces to break out of an argument with.
+        if (address.find_first_of("\"\\<> \t\r\n") != std::string::npos)
+            return false;
+        // In Tonic's sandbox the program outside opens it (shared/guard).
+        if (const char* notes = std::getenv("TONIC_NOTES"))
+        {
+            const std::string note = "browse\t" + address + "\n";
+            DWORD written = 0;
+            return WriteFile(reinterpret_cast<HANDLE>(static_cast<uintptr_t>(std::strtoull(notes, nullptr, 10))),
+                             note.data(), static_cast<DWORD>(note.size()), &written, nullptr) != 0;
+        }
         return reinterpret_cast<INT_PTR>(ShellExecuteA(nullptr, "open", url, nullptr, nullptr, SW_SHOWNORMAL)) > 32;
 #else
         // a flatpak sandbox cannot reach the host's openers directly, so hand the

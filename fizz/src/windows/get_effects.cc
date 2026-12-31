@@ -4,6 +4,8 @@
 
 #include <windows.h>
 
+#include <cstdio>
+#include <cstdlib>
 #include <mutex>
 #include <set>
 #include <string>
@@ -90,10 +92,47 @@ namespace VKIntox::GetEffects
             }
         }
 
+        // In Tonic's sandbox this process starts no programs. The one outside
+        // runs the downloader, over the pipes named in TONIC_EFFECTS: one tab
+        // separated request a line, answered up to a line "end<tab>code".
+        bool askOutside(const char* pipes, const std::vector<std::string>& args)
+        {
+            unsigned long long to = 0, from = 0;
+            if (sscanf(pipes, "%llu,%llu", &to, &from) != 2)
+                return false;
+            std::string request;
+            for (const std::string& arg : args)
+                request += (request.empty() ? "" : "\t") + arg;
+            request += '\n';
+            DWORD done = 0;
+            if (!WriteFile(reinterpret_cast<HANDLE>(to), request.data(), static_cast<DWORD>(request.size()), &done, nullptr))
+                return false;
+            std::string line;
+            char c = 0;
+            // A byte at a time: nothing past the last line is taken.
+            while (ReadFile(reinterpret_cast<HANDLE>(from), &c, 1, &done, nullptr) && done == 1)
+            {
+                if (c != '\n')
+                {
+                    line.push_back(c);
+                    continue;
+                }
+                const std::vector<std::string> parts = split(line);
+                if (parts.size() == 2 && parts[0] == "end")
+                    return parts[1] == "0";
+                heard(line);
+                line.clear();
+            }
+            return false;
+        }
+
         // Runs Tonic, which this process is a copy of, and tells heard() each
         // line. Pack names hold no quotes or backslashes: Tonic sees to that.
         bool runTonic(const std::vector<std::string>& args)
         {
+            if (const char* pipes = std::getenv("TONIC_EFFECTS"))
+                return askOutside(pipes, args);
+
             wchar_t exe[1024];
             const DWORD length = GetModuleFileNameW(nullptr, exe, 1024);
             if (length == 0 || length == 1024)

@@ -37,6 +37,7 @@ struct Shared {
 static PAGES: Mutex<BTreeMap<u64, Shared>> = Mutex::new(BTreeMap::new());
 
 enum Command {
+    Warm(Sender<bool>),
     Open(u64, Value),
     Control(u64, Value),
     Close(u64),
@@ -180,11 +181,17 @@ pub extern "C" fn tonic_web_browse(url: *const c_char) -> c_int {
 }
 
 fn browse(url: &str) -> bool {
-    // Only web addresses: the shell would run a file or a program as readily.
-    if !(url.starts_with("https://") || url.starts_with("http://")) {
+    // Only web addresses, with no quotes or spaces to break out with: the shell
+    // would run a file or a program as readily.
+    if !tonic_guard::is_web_address(url) {
+        say(format_args!("an address that is not a plain web address was not opened"));
         return false;
     }
     say(format_args!("opening {} in your browser", shown(url)));
+    // From the box, the program outside opens it.
+    if tonic_guard::inside() {
+        return tonic_guard::send(&tonic_guard::Note::Browse(url.to_owned()));
+    }
     let result = unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(url), None, None, SW_SHOWNORMAL) };
     result.0 as isize > 32
 }
@@ -216,6 +223,11 @@ struct State {
     pages: HashMap<u64, Rc<Page>>,
     environment: Option<ICoreWebView2Environment>,
     starting: bool,
+    /// The window that wakes this thread.
+    wake: isize,
+    /// Who waits for the held page, and the page.
+    warming: Option<Sender<bool>>,
+    held: Option<ICoreWebView2Controller>,
 }
 
 thread_local! {
@@ -261,6 +273,7 @@ fn run(inbox: Receiver<Command>, ready: Sender<isize>) {
             None,
         );
         let Ok(wake) = wake else { return };
+        STATE.with(|s| s.borrow_mut().wake = wake.0 as isize);
         let _ = ready.send(wake.0 as isize);
         let mut message = MSG::default();
         while GetMessageW(&mut message, None, 0, 0).0 > 0 {
@@ -384,8 +397,47 @@ fn make_window() -> Option<HWND> {
     }
 }
 
+/// Starts WebView2's own programs now and holds them with a page nobody sees,
+/// so that pages still open once this process may start none.
+pub fn warm() -> bool {
+    let (ready, waited) = channel();
+    post(Command::Warm(ready));
+    waited.recv_timeout(std::time::Duration::from_secs(20)).unwrap_or(false)
+}
+
+/// Makes the held page once the engine is up.
+fn hold_engine() {
+    let (environment, waiting) = STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        (s.environment.clone(), s.warming.take())
+    });
+    let (Some(environment), Some(ready)) = (environment, waiting) else { return };
+    let owner = STATE.with(|s| s.borrow().wake);
+    let told = ready.clone();
+    let handler = CreateCoreWebView2ControllerCompletedHandler::create(Box::new(move |result, controller| {
+        let _ = told.send(result.is_ok() && controller.is_some());
+        STATE.with(|s| s.borrow_mut().held = controller);
+        Ok(())
+    }));
+    if unsafe { environment.CreateCoreWebView2Controller(HWND(owner as _), &handler) }.is_err() {
+        let _ = ready.send(false);
+    }
+}
+
 fn obey(command: Command) {
     match command {
+        Command::Warm(ready) => {
+            let up = STATE.with(|s| {
+                let mut s = s.borrow_mut();
+                s.warming = Some(ready);
+                s.environment.is_some()
+            });
+            if up {
+                hold_engine();
+            } else {
+                start_engine();
+            }
+        }
         Command::Open(id, start) => open(id, start),
         Command::Control(id, control) => {
             if let Some(page) = page(id) {
@@ -467,6 +519,11 @@ fn start_engine() {
                 Some(environment) => attach(environment, &page),
                 None => give_up(page.id, &format!("the engine did not start ({result:?})")),
             }
+        }
+        if environment.is_some() {
+            hold_engine();
+        } else if let Some(ready) = STATE.with(|s| s.borrow_mut().warming.take()) {
+            let _ = ready.send(false);
         }
         Ok(())
     }));

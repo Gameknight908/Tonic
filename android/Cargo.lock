@@ -515,6 +515,7 @@ dependencies = [
  "serde_json",
  "socket2 0.5.10",
  "tonic-discord",
+ "tonic-guard",
  "windows-sys 0.61.2",
  "wry",
  "zip",
@@ -2859,6 +2860,13 @@ name = "tonic-discord"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+]
+
+[[package]]
+name = "tonic-guard"
+version = "0.1.0"
+dependencies = [
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

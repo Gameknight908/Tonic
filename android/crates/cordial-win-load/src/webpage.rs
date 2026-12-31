@@ -129,7 +129,7 @@ pub fn page_cookies(jars: &[String]) -> Vec<(&'static str, String, bool)> {
 }
 
 #[cfg(windows)]
-pub use window::{close, open, open_with, take_asked, tick};
+pub use window::{close, open, open_with, take_asked, tick, warm};
 
 #[cfg(windows)]
 mod window {
@@ -144,8 +144,9 @@ mod window {
     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        AdjustWindowRect, CreateWindowExW, DefWindowProcW, DestroyWindow, LoadCursorW, RegisterClassW, ShowWindow,
-        CW_USEDEFAULT, IDC_ARROW, SW_SHOW, WM_CLOSE, WNDCLASSW, WS_OVERLAPPEDWINDOW,
+        AdjustWindowRect, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, LoadCursorW,
+        RegisterClassW, ShowWindow, TranslateMessage, CW_USEDEFAULT, IDC_ARROW, MSG, SW_SHOW, WM_CLOSE, WNDCLASSW,
+        WS_OVERLAPPEDWINDOW,
     };
     use wry::cookie::Cookie;
     use wry::{NewWindowResponse, WebContext, WebView, WebViewBuilder};
@@ -237,7 +238,7 @@ mod window {
         }
     }
 
-    fn make_window() -> Option<HWND> {
+    fn make_window(shown: bool) -> Option<HWND> {
         let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
         let (class, title) = (wide("CordialWinPage"), wide("Roblox"));
         // SAFETY: NUL-terminated strings and structures that live through the calls.
@@ -268,7 +269,9 @@ mod window {
             if window.is_null() {
                 return None;
             }
-            ShowWindow(window, SW_SHOW);
+            if shown {
+                ShowWindow(window, SW_SHOW);
+            }
             Some(window)
         }
     }
@@ -279,7 +282,7 @@ mod window {
         cookies: &[(&'static str, String, bool)],
         send: &std::sync::mpsc::Sender<Input>,
     ) -> Result<Page, String> {
-        let window = make_window().ok_or("could not open a window")?;
+        let window = make_window(true).ok_or("could not open a window")?;
         let mut context = Box::new(WebContext::new(Some(crate::paths::own_dir().join("webview"))));
         let answers: Arc<Mutex<Vec<(String, bool)>>> = Arc::default();
         let (to_engine, to_page) = (send.clone(), answers.clone());
@@ -344,6 +347,36 @@ mod window {
         drop(page);
         // SAFETY: our own window, once.
         unsafe { DestroyWindow(window) };
+    }
+
+    /// Starts WebView2's own programs now and holds them with a page nobody
+    /// sees, so that pages still open once this process may start none.
+    pub fn warm() -> bool {
+        let (ready, waited) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let Some(window) = make_window(false) else { return };
+            let mut context = WebContext::new(Some(crate::paths::own_dir().join("webview")));
+            let view = WebViewBuilder::new_with_web_context(&mut context)
+                .with_visible(false)
+                .with_url("about:blank")
+                .build(&Handle(window));
+            if let Err(e) = &view {
+                println!("web page: WebView2 did not start in the sandbox: {e}");
+            }
+            let _ = ready.send(view.is_ok());
+            if view.is_err() {
+                return;
+            }
+            // SAFETY: a message structure that lives through each call.
+            unsafe {
+                let mut message: MSG = std::mem::zeroed();
+                while GetMessageW(&mut message, std::ptr::null_mut(), 0, 0) > 0 {
+                    TranslateMessage(&message);
+                    DispatchMessageW(&message);
+                }
+            }
+        });
+        waited.recv_timeout(std::time::Duration::from_secs(20)).unwrap_or(false)
     }
 
     /// The window thread's share: called between its messages.

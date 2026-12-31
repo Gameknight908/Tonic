@@ -43,7 +43,11 @@ pub fn main() {
     }
     drive::map();
     let mut folder = Folder::of_program().unwrap_or_else(set_up);
-    folder.adopt_old();
+    // In the box there is nothing of the old layout to reach.
+    let boxed = tonic_guard::inside();
+    if !boxed {
+        folder.adopt_old();
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut args: Vec<&str> = args.iter().map(String::as_str).collect();
     let mut debug = args.contains(&"--debug");
@@ -90,6 +94,10 @@ pub fn main() {
 }
 
 fn load(folder: &Folder, program: &str, run: bool) -> ! {
+    // Before the names are taken away, which the walls are tried with.
+    if tonic_guard::inside() {
+        tonic_guard::report_walls();
+    }
     // The names and folders Mac code may see, before it or any thread starts.
     tonic_host::private::scrub();
     // Before the renderer check below loads Vulkan's driver and LLVM.
@@ -107,6 +115,10 @@ fn load(folder: &Folder, program: &str, run: bool) -> ! {
     let _ = std::env::set_current_dir(&folder.data);
     apply_settings(folder, &program);
     let program = c(&program.to_string_lossy());
+    // Before any of Roblox's code runs.
+    if tonic_guard::inside() {
+        crate::boxed::lock(!run);
+    }
     let code = on_committed_stack(&mut || unsafe { tonic_load(program.as_ptr(), root_pointer, run) });
     let _ = std::io::stdout().flush();
     std::process::exit(code);
@@ -193,7 +205,10 @@ fn apply_settings(folder: &Folder, program: &Path) {
     if !program.ends_with("Contents/MacOS/RobloxPlayer") {
         return;
     }
-    settings::apply_files(folder, &settings, program);
+    // The client's own folder is read only in the box: done from outside.
+    if !tonic_guard::inside() {
+        settings::apply_files(folder, &settings, program);
+    }
     mods::use_for(program);
     // The launcher's account manager may say otherwise for this account.
     let wanted = match std::env::var("TONIC_SHADERS").ok().as_deref() {
@@ -378,7 +393,14 @@ fn supervise(folder: &Folder, run: bool) -> ! {
                 let logs = folder.account.join("home").join("Library").join("Logs").join("Roblox");
                 (logs, settings["close_on_leave"].as_bool() == Some(true))
             });
-            let code = child(&program.to_string_lossy(), run, log, follow);
+            if tonic_guard::wanted() {
+                // Done out here, while these folders can still be written.
+                let _ = system_root(folder);
+                if program.ends_with("Contents/MacOS/RobloxPlayer") {
+                    settings::apply_files(folder, &settings, &program);
+                }
+            }
+            let code = child(folder, &program.to_string_lossy(), run, log, follow);
             tonic_discord::playing(None);
             println!("\nfinished with code {code}. The log is in {}", drive::real(&path).display());
             code
@@ -394,22 +416,47 @@ fn supervise(folder: &Folder, run: bool) -> ! {
     std::process::exit(code);
 }
 
-fn child(program: &str, run: bool, mut log: File, follow: Option<(PathBuf, bool)>) -> i32 {
+/// The second process: in the box, or as it is.
+enum Running {
+    Boxed(tonic_guard::Sandboxed),
+    Open(std::process::Child),
+}
+
+fn child(folder: &Folder, program: &str, run: bool, mut log: File, follow: Option<(PathBuf, bool)>) -> i32 {
     let mode = if run { "--child-run" } else { "--child-check" };
     let me = std::env::current_exe().unwrap_or_else(|e| fail(format!("cannot find this program: {e}")));
     let (mut reader, writer) = std::io::pipe().unwrap_or_else(|e| fail(format!("cannot make a pipe: {e}")));
-    let errors = writer.try_clone().unwrap_or_else(|e| fail(format!("cannot make a pipe: {e}")));
-    let mut command = Command::new(me);
-    command.args([mode, program]).stdout(Stdio::from(writer)).stderr(Stdio::from(errors));
-    let mut running = command.spawn().unwrap_or_else(|e| fail(format!("cannot start: {e}")));
-    drop(command); // closes this process's end of the pipe
+    let running = if tonic_guard::wanted() {
+        match crate::boxed::start(folder, &me, mode, program, &writer) {
+            Ok(boxed) => Running::Boxed(boxed),
+            Err(e) => {
+                let said = format!("the sandbox could not be set up, so Roblox was not started: {e}\n");
+                print!("{said}");
+                let _ = log.write_all(said.as_bytes());
+                return 1;
+            }
+        }
+    } else {
+        let errors = writer.try_clone().unwrap_or_else(|e| fail(format!("cannot make a pipe: {e}")));
+        let mut command = Command::new(me);
+        command.args([mode, program]).stdout(Stdio::from(writer.try_clone().unwrap_or_else(|e| fail(format!("cannot make a pipe: {e}"))))).stderr(Stdio::from(errors));
+        Running::Open(command.spawn().unwrap_or_else(|e| fail(format!("cannot start: {e}"))))
+    };
+    drop(writer); // closes this process's end of the pipe
     if let Some((logs, close_on_leave)) = follow {
-        activity::watch(logs, tonic_host::private::tonic_root(), running.id(), close_on_leave);
+        let id = match &running {
+            Running::Boxed(boxed) => boxed.id(),
+            Running::Open(child) => child.id(),
+        };
+        activity::watch(logs, tonic_host::private::tonic_root(), id, close_on_leave);
     }
     let mut chunk = [0u8; 4096];
     while let Ok(n @ 1..) = reader.read(&mut chunk) {
         let _ = std::io::stdout().write_all(&chunk[..n]);
         let _ = log.write_all(&chunk[..n]);
     }
-    running.wait().ok().and_then(|s| s.code()).unwrap_or(-1)
+    match running {
+        Running::Boxed(boxed) => boxed.wait() as i32,
+        Running::Open(mut child) => child.wait().ok().and_then(|s| s.code()).unwrap_or(-1),
+    }
 }

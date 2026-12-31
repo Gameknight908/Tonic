@@ -8,6 +8,7 @@ license.workspace = true
 tonic-host = { path = "../tonic-host" }
 serde_json = "1"
 tonic-discord = { path = "../../../shared/discord" }
+tonic-guard = { path = "../../../shared/guard" }
 ureq = "3"
 zip = { version = "6", default-features = false, features = ["deflate"] }
 

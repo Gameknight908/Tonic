@@ -15,6 +15,8 @@
 #![allow(unsafe_code, clippy::undocumented_unsafe_blocks)]
 
 mod android;
+#[cfg(windows)]
+mod boxed;
 mod maps;
 mod data;
 mod discord;
@@ -83,6 +85,19 @@ fn main() -> ExitCode {
     if path == packs::COMMAND {
         return packs::run(&args.collect::<Vec<_>>());
     }
+    // The game runs in a box, with this process left outside to serve it.
+    #[cfg(windows)]
+    if tonic_guard::inside() {
+        boxed::enter();
+    } else if tonic_guard::wanted() {
+        let apk = args.next();
+        return boxed::start(&path, apk.as_deref());
+    }
+    #[cfg(windows)]
+    if path == boxed::CHECK {
+        boxed::lock(true);
+        return ExitCode::SUCCESS;
+    }
     // Held until the process ends.
     let _account = match paths::claim(&paths::own_dir()) {
         Some(lock) => lock,
@@ -98,6 +113,11 @@ fn main() -> ExitCode {
             eprintln!("FAILED: cannot clear the signed-out account's data: {e}");
             return ExitCode::FAILURE;
         }
+    }
+    // Before any of Roblox's code runs.
+    #[cfg(windows)]
+    if tonic_guard::inside() {
+        boxed::lock(false);
     }
     // With the APK, go on from `JNI_OnLoad` into the engine's startup.
     match run(&path, args.next().as_deref()) {

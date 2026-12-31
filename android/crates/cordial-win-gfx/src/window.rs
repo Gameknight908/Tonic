@@ -20,18 +20,19 @@ use windows_sys::Win32::UI::Input::{
     RAWINPUTHEADER, RID_INPUT, RIM_TYPEMOUSE,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, ReleaseCapture, SetCapture, SetFocus, VK_CAPITAL, VK_CONTROL, VK_ESCAPE, VK_MENU, VK_RETURN,
+    GetKeyState, ReleaseCapture, SetCapture, SetFocus, VK_CAPITAL, VK_CONTROL, VK_ESCAPE, VK_F11, VK_MENU, VK_RETURN,
     VK_SHIFT, VK_TAB,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AdjustWindowRect, ClipCursor, GetClientRect, GetCursorPos, GetForegroundWindow, GetWindowRect, SetCursor, SetCursorPos,
-    SWP_NOSIZE, WM_INPUT, WM_SETCURSOR, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetWindowTextLengthW,
+    SWP_NOMOVE, SWP_NOSIZE, WM_INPUT, WM_SETCURSOR, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetWindowTextLengthW,
     GetPropW, GetWindowTextW, RemovePropW, SetPropW, LoadCursorW, LoadIconW, PeekMessageW, IsIconic, MsgWaitForMultipleObjectsEx, MWMO_INPUTAVAILABLE, QS_ALLINPUT, RegisterClassW, SendMessageW, SetWindowPos, SetWindowTextW,
     ShowWindow, TranslateMessage, CW_USEDEFAULT, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_MULTILINE, ES_PASSWORD,
     ES_WANTRETURN, IDC_ARROW, MSG, PM_REMOVE, SWP_NOACTIVATE, SWP_NOZORDER, SW_SHOW, WM_CLOSE, WM_KEYDOWN,
     WM_KEYUP, WM_KILLFOCUS, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEMOVE,
     WM_MOUSEWHEEL, WM_GETMINMAXINFO, WM_SIZE, MINMAXINFO, SIZE_MINIMIZED, WS_OVERLAPPEDWINDOW, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETFONT, WM_SYSKEYDOWN, WM_SYSKEYUP, WNDCLASSW,
-    WS_EX_TOOLWINDOW, WS_POPUP,
+    WS_EX_TOOLWINDOW, WS_POPUP, GetWindowLongPtrW, GetWindowPlacement, SetWindowLongPtrW, SetWindowPlacement, GWL_STYLE,
+    SWP_FRAMECHANGED, WINDOWPLACEMENT,
 };
 
 use crate::input::{event_code, EditBox, Input, META_ALT, META_CAPS_LOCK, META_CTRL, META_SHIFT};
@@ -248,7 +249,7 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LP
             let (x, y) = point(l);
             if STATE.with(|s| s.borrow().held.is_some()) {
                 // Raw movement comes as WM_INPUT instead.
-                if !options().raw_mouse {
+                if !raw_mouse() {
                     let cx = centre(window);
                     let (dx, dy) = (x - cx.x as f32, y - cx.y as f32);
                     if dx != 0.0 || dy != 0.0 {
@@ -267,7 +268,7 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LP
             send(Input::Move { x, y });
         }
         WM_INPUT => {
-            if options().raw_mouse && STATE.with(|s| s.borrow().held.is_some()) {
+            if raw_mouse() && STATE.with(|s| s.borrow().held.is_some()) {
                 if let Some((dx, dy)) = raw_movement(l) {
                     look(window, dx, dy);
                 }
@@ -320,6 +321,20 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LP
     }
     // SAFETY: the arguments Windows gave us.
     unsafe { DefWindowProcW(window, message, w, l) }
+}
+
+/// Whether movement is read from the mouse itself. In the sandbox it has to
+/// be: the pointer cannot be moved back to the middle from there.
+fn raw_mouse() -> bool {
+    static BOXED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    options().raw_mouse || *BOXED.get_or_init(tonic_guard::inside)
+}
+
+/// In the sandbox only the program outside can hold the pointer still; without
+/// one this does nothing.
+fn ask_to_hold(held: bool) {
+    let how = if held { tonic_guard::Hold::Here } else { tonic_guard::Hold::Free };
+    tonic_guard::send(&tonic_guard::Note::Pointer(how));
 }
 
 /// The middle of the window's inside.
@@ -391,8 +406,10 @@ fn update_lock() {
             SetCursorPos(to.x, to.y);
         }
         clip(main);
+        ask_to_hold(true);
     } else if let Some(before) = held {
         STATE.with(|s| s.borrow_mut().held = None);
+        ask_to_hold(false);
         // SAFETY: undoes the clip and puts the pointer back.
         unsafe {
             ClipCursor(std::ptr::null());
@@ -409,7 +426,7 @@ fn clip(window: HWND) {
     let c = centre(window);
     let mut a = POINT { x: 0, y: 0 };
     let mut b = POINT { x: c.x * 2, y: c.y * 2 };
-    if options().raw_mouse {
+    if raw_mouse() {
         (a, b) = (c, POINT { x: c.x + 1, y: c.y + 1 });
     }
     // SAFETY: our own window and points of our own.
@@ -437,6 +454,44 @@ fn centre_on_screen(window: HWND) {
         let x = (work.left + (work.right - work.left - (now.right - now.left)) / 2).max(work.left);
         let y = (work.top + (work.bottom - work.top - (now.bottom - now.top)) / 2).max(work.top);
         SetWindowPos(window, std::ptr::null_mut(), x, y, 0, 0, SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOSIZE);
+    }
+}
+
+/// F11: the window over its whole monitor, and back.
+fn toggle_fullscreen(window: HWND) {
+    thread_local!(static WINDOWED: std::cell::Cell<Option<WINDOWPLACEMENT>> = const { std::cell::Cell::new(None) });
+    // SAFETY: our own window, and structures of the sizes given. No borrow of
+    // the state is held: these calls send messages back to the procedure.
+    unsafe {
+        let style = GetWindowLongPtrW(window, GWL_STYLE) as u32;
+        let mut monitor: MONITORINFO = std::mem::zeroed();
+        monitor.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        if GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &mut monitor) == 0 {
+            return;
+        }
+        let all = monitor.rcMonitor;
+        let (width, height) = (all.right - all.left, all.bottom - all.top);
+        let none = std::ptr::null_mut();
+        if style & WS_POPUP == 0 {
+            let mut was: WINDOWPLACEMENT = std::mem::zeroed();
+            was.length = std::mem::size_of::<WINDOWPLACEMENT>() as u32;
+            if GetWindowPlacement(window, &mut was) == 0 {
+                return;
+            }
+            WINDOWED.set(Some(was));
+            SetWindowLongPtrW(window, GWL_STYLE, ((style & !WS_OVERLAPPEDWINDOW) | WS_POPUP) as isize);
+            SetWindowPos(window, none, all.left, all.top, width, height, SWP_FRAMECHANGED);
+            return;
+        }
+        SetWindowLongPtrW(window, GWL_STYLE, ((style & !WS_POPUP) | WS_OVERLAPPEDWINDOW) as isize);
+        if let Some(was) = WINDOWED.get() {
+            SetWindowPlacement(window, &was);
+            SetWindowPos(window, none, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER);
+        } else {
+            // It started fullscreen, so there is no size to go back to.
+            SetWindowPos(window, none, 0, 0, width * 3 / 4, height * 3 / 4, SWP_FRAMECHANGED);
+            centre_on_screen(window);
+        }
     }
 }
 
@@ -486,7 +541,7 @@ pub fn open(title: &str, width: i32, height: i32) -> Result<Surface, String> {
         hold_shaders(true);
         // The mouse's own movements, for a held pointer.
         let mouse = RAWINPUTDEVICE { usUsagePage: 1, usUsage: 2, dwFlags: 0, hwndTarget: window };
-        if options().raw_mouse {
+        if raw_mouse() {
             RegisterRawInputDevices(&mouse, 1, std::mem::size_of::<RAWINPUTDEVICE>() as u32);
         }
         Ok(Surface::Win32 { instance: module as u64, window: window as u64 })
@@ -651,6 +706,14 @@ pub fn pump() -> bool {
     unsafe {
         let mut m: MSG = std::mem::zeroed();
         while PeekMessageW(&mut m, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
+            // F11 is the window's, even while a text box has the keys.
+            if m.wParam == VK_F11 as usize && (m.message == WM_KEYDOWN || m.message == WM_KEYUP) {
+                // Bit 30: held down, not pressed again.
+                if m.message == WM_KEYDOWN && m.lParam & (1 << 30) == 0 {
+                    toggle_fullscreen(STATE.with(|s| s.borrow().main) as HWND);
+                }
+                continue;
+            }
             if editor_key(&m) {
                 continue;
             }

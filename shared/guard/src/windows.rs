@@ -8,9 +8,12 @@ use std::os::windows::io::{FromRawHandle, RawHandle};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::ptr::{null, null_mut};
+use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::*;
+use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
+use windows_sys::Win32::UI::HiDpi::{SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
 use windows_sys::Win32::Security::Authorization::*;
 use windows_sys::Win32::Security::Cryptography::*;
 use windows_sys::Win32::Security::Isolation::*;
@@ -22,10 +25,11 @@ use windows_sys::Win32::System::Pipes::CreatePipe;
 use windows_sys::Win32::System::Threading::*;
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    MessageBoxW, IDYES, MB_DEFBUTTON2, MB_ICONWARNING, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO, SW_SHOWNORMAL,
+    ClipCursor, GetClientRect, GetCursorPos, GetForegroundWindow, GetWindowThreadProcessId, MessageBoxW,
+    IDYES, MB_DEFBUTTON2, MB_ICONWARNING, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO, SW_SHOWNORMAL,
 };
 
-use crate::{is_effects_request, is_roblox_address, Grant, Note};
+use crate::{is_effects_request, is_roblox_address, Grant, Hold, Note};
 
 /// The write end for notes to the program outside, and the two ends for the
 /// effect downloader (which Fizz's menu reads itself).
@@ -494,7 +498,8 @@ pub fn run(
 
     let notes = file_of(notes_in);
     let Outside { playing, fizz } = outside;
-    std::thread::spawn(move || notes_from(notes, &*playing));
+    let pointer = pointer_for(info.dwProcessId);
+    std::thread::spawn(move || notes_from(notes, &*playing, &pointer));
     let (asked, told) = (file_of(asked_in), file_of(told_out));
     std::thread::spawn(move || downloads(asked, told, &fizz));
     Ok(Sandboxed { process: Owned(info.hProcess), id: info.dwProcessId, _job: job })
@@ -518,11 +523,12 @@ fn lines(from: std::fs::File, mut each: impl FnMut(&str)) {
     }
 }
 
-fn notes_from(from: std::fs::File, playing: &dyn Fn(Option<(i64, String)>)) {
+fn notes_from(from: std::fs::File, playing: &dyn Fn(Option<(i64, String)>), pointer: &Sender<Hold>) {
     let mut opened: Option<Instant> = None;
     lines(from, |line| match Note::read(line) {
         Some(Note::Playing { place, server }) => playing(Some((place, server))),
         Some(Note::Menus) => playing(None),
+        Some(Note::Pointer(hold)) => drop(pointer.send(hold)),
         Some(Note::Browse(url)) => {
             // Not a flood of tabs or of questions.
             if opened.is_none_or(|at| at.elapsed() >= Duration::from_secs(3)) {
@@ -532,6 +538,69 @@ fn notes_from(from: std::fs::File, playing: &dyn Fn(Option<(i64, String)>)) {
         }
         None => {}
     });
+}
+
+/// Keeps the pointer still while the game asks. Only on the game's own window
+/// and only while that is in front, so the game can never trap it elsewhere.
+fn pointer_for(game: u32) -> Sender<Hold> {
+    let (ask, asked) = channel();
+    std::thread::spawn(move || {
+        // Screen places as they are, however the display is scaled.
+        unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+        let (mut wanted, mut held) = (Hold::Free, None::<RECT>);
+        loop {
+            // Windows lets go when windows change, so keep at it while asked.
+            let next = if wanted == Hold::Free {
+                asked.recv().map_err(|_| RecvTimeoutError::Disconnected)
+            } else {
+                asked.recv_timeout(Duration::from_millis(10))
+            };
+            match next {
+                Ok(how) => wanted = how,
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
+            let at = (wanted != Hold::Free).then(|| in_front(game)).flatten().and_then(|window| match wanted {
+                // Found afresh each time, to follow the window.
+                Hold::Centre => spot(window, true),
+                _ => held.or_else(|| spot(window, false)),
+            });
+            match &at {
+                // Keeping it to one point also moves it there.
+                Some(point) => unsafe { ClipCursor(point) },
+                None if held.is_some() => unsafe { ClipCursor(null()) },
+                None => 0,
+            };
+            held = at;
+        }
+        if held.is_some() {
+            unsafe { ClipCursor(null()) };
+        }
+    });
+    ask
+}
+
+/// The window in front, if it is the game's.
+fn in_front(game: u32) -> Option<HWND> {
+    let (window, mut owner) = (unsafe { GetForegroundWindow() }, 0);
+    unsafe { GetWindowThreadProcessId(window, &mut owner) };
+    (owner == game).then_some(window)
+}
+
+/// The one point to hold the pointer on: the middle of `window`'s inside if
+/// asked for or if the pointer is not over that, else where the pointer is.
+fn spot(window: HWND, middle: bool) -> Option<RECT> {
+    unsafe {
+        let (mut inside, mut corner, mut at): (RECT, POINT, POINT) = std::mem::zeroed();
+        if GetClientRect(window, &mut inside) == 0 || ClientToScreen(window, &mut corner) == 0 || GetCursorPos(&mut at) == 0 {
+            return None;
+        }
+        let (x, y) = (at.x - corner.x, at.y - corner.y);
+        if middle || x < 0 || y < 0 || x >= inside.right || y >= inside.bottom {
+            at = POINT { x: corner.x + inside.right / 2, y: corner.y + inside.bottom / 2 };
+        }
+        Some(RECT { left: at.x, top: at.y, right: at.x + 1, bottom: at.y + 1 })
+    }
 }
 
 /// Opens Roblox's own pages; asks the person first about any other.

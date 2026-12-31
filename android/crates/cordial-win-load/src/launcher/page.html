@@ -327,6 +327,8 @@ const PAGES = {
         [["", "System default"], ...(state.languages || [])])]],
     ["Accounts", [
       toggle("multi_instance", "Multi instance", "Keeps this window open so you can launch again. Each copy uses its own account.")]],
+    ["Security", [
+      toggle("sandbox", "Sandbox", "Keeps Roblox away from the rest of your PC and stops it starting programs. Applies from the next Play.", true)]],
     ["Mods", [
       toggle("custom_assets", "Use the mods folder", "Pictures, sounds and fonts in it replace Roblox's on Android and Mac, " +
         "from the next Play. If Roblox reports error 304, turn this off.", true),

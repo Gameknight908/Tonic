@@ -95,6 +95,9 @@ pub fn launch(account: u32, shaders: Option<bool>, renderer: Option<&str>) -> Re
     if let Some(renderer @ ("metal" | "opengl")) = renderer {
         run.env("NIGHTCAP_RENDERER", renderer);
     }
+    if crate::settings::Settings::load().off("sandbox") {
+        run.env("TONIC_SANDBOX", "0");
+    }
     // So that it does not wait for a key once the game has closed.
     let child = run
         .env("TONIC_FROM_LAUNCHER", "1")

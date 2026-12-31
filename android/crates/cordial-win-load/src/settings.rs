@@ -23,8 +23,10 @@ fn launcher_file() -> PathBuf {
 
 /// The settings that are the launcher's and not one client's: those here are
 /// for both clients. The Mac client reads the same file.
-const LAUNCHERS: [&str; 31] = [
+const LAUNCHERS: [&str; 32] = [
     "language",
+    // In the launcher's file, which a game in the box can only read.
+    "sandbox",
     "animations",
     "warn_running",
     "profile_mac",
@@ -185,9 +187,12 @@ impl Settings {
         if self.on("debug") {
             run.env("TONIC_DEBUG", "1");
         }
-        for (key, name) in
-            [("mouse_lock", "TONIC_MOUSE_LOCK"), ("raw_mouse", "TONIC_RAW_MOUSE"), ("gamepad", "TONIC_GAMEPAD")]
-        {
+        for (key, name) in [
+            ("mouse_lock", "TONIC_MOUSE_LOCK"),
+            ("raw_mouse", "TONIC_RAW_MOUSE"),
+            ("gamepad", "TONIC_GAMEPAD"),
+            ("sandbox", "TONIC_SANDBOX"),
+        ] {
             if self.off(key) {
                 run.env(name, "0");
             }
@@ -325,6 +330,18 @@ mod tests {
         assert_eq!(env(r#"{"vsync":"off"}"#).as_deref(), Some("immediate"));
         assert_eq!(env("{}"), None);
         assert_eq!(env(r#"{"fps_cap":500}"#).as_deref(), Some("mailbox"));
+    }
+
+    #[test]
+    fn the_sandbox_is_on_unless_turned_off() {
+        let env = |json: &str| {
+            let mut run = Command::new("x");
+            Settings(serde_json::from_str(json).unwrap()).apply(&mut run);
+            run.get_envs().find(|(k, _)| *k == "TONIC_SANDBOX").and_then(|(_, v)| v.map(|v| v.to_owned()))
+        };
+        assert_eq!(env(r#"{"sandbox":false}"#).as_deref(), Some("0".as_ref()));
+        assert_eq!(env(r#"{"sandbox":true}"#), None);
+        assert_eq!(env("{}"), None);
     }
 
     #[test]

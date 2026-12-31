@@ -144,10 +144,31 @@ fn main() {
     // Nightcap's SDL window host, which AppKit's real backend draws into.
     build.define("NIGHTCAP_HAVE_WINDOW", "1").include(&vulkan_headers);
     for name in [
-        "gl_overlay", "ime", "mouse_grab", "pan_jump_log", "sdl_mouse", "stock_cursors", "window_flags",
+        "gl_overlay", "ime", "pan_jump_log", "sdl_mouse", "stock_cursors", "window_flags",
     ] {
         build.file(format!("../../src/window/{name}.cc"));
     }
+    // SDL cannot hold the pointer from the sandbox: each time the camera takes,
+    // centres or gives back the mouse, the program outside is told
+    // (src/boxed.rs: 0 free, 1 where it is, 2 the middle).
+    build.file(edited(
+        std::path::Path::new("../../src/window/mouse_grab.cc"),
+        &[
+            // A right drag takes the mouse only in a game, which upstream
+            // learns from its Linux runner, not built here. Roblox must still
+            // ask for the lock.
+            ("in_game_.load(std::memory_order_relaxed),\n", "true,\n"),
+            ("void MouseGrab::Pin() {\n", "extern \"C\" void tonic_hold_pointer(int how);\n\nvoid MouseGrab::Pin() {\n"),
+            (
+                "if (policy_.Settle(lost, false).grab_ended)",
+                "tonic_hold_pointer(0);\n    if (policy_.Settle(lost, false).grab_ended)",
+            ),
+            (
+                "if (!applied) device_.Apply(plan.fallback);\n",
+                "if (!applied) device_.Apply(plan.fallback);\n    tonic_hold_pointer(!applied || !plan.order->relative ? 0 : plan.order->center ? 2 : 1);\n",
+            ),
+        ],
+    ));
     // Every frame shown is counted for the log (src/fps.rs).
     build.file(edited(
         std::path::Path::new("../../src/window/window.cc"),
@@ -257,13 +278,62 @@ fn metal(build: &mut cc::Build, headers: &std::path::Path) {
         "overlay_compositor",
         "present_scaler",
         "vulkan_allocator",
-        "vulkan_device",
         "vulkan_gpus",
         "vulkan_present_mode",
-        "vulkan_swapchain",
     ] {
         build.file(format!("../../src/graphics/{name}.cc"));
     }
+    // Left to itself the NVIDIA driver takes a window the size of the screen
+    // over exclusively, and the Windows pointer is lost with it.
+    let flag = ("#include <SDL3/SDL_error.h>\n", "#include <SDL3/SDL_error.h>\ninline bool tonic_no_exclusive = false;\n");
+    build.file(edited(
+        std::path::Path::new("../../src/graphics/vulkan_device.cc"),
+        &[
+            flag,
+            (
+                "    instance_info.ppEnabledExtensionNames = extensions;\n",
+                r#"    std::vector<const char*> instance_extensions(extensions, extensions + extension_count);
+    std::uint32_t offered_count = 0;
+    vkEnumerateInstanceExtensionProperties(nullptr, &offered_count, nullptr);
+    std::vector<VkExtensionProperties> offered(offered_count);
+    vkEnumerateInstanceExtensionProperties(nullptr, &offered_count, offered.data());
+    bool capabilities2 = false;
+    for (const VkExtensionProperties& e : offered) {
+        if (std::strcmp(e.extensionName, "VK_KHR_get_surface_capabilities2") == 0) capabilities2 = true;
+    }
+    if (capabilities2) instance_extensions.push_back("VK_KHR_get_surface_capabilities2");
+    instance_info.enabledExtensionCount = static_cast<std::uint32_t>(instance_extensions.size());
+    instance_info.ppEnabledExtensionNames = instance_extensions.data();
+"#,
+            ),
+            (
+                "    if (host_import) device_extensions.push_back(VK_EXT_EXTERNAL_MEMORY_HOST_EXTENSION_NAME);\n",
+                r#"    if (host_import) device_extensions.push_back(VK_EXT_EXTERNAL_MEMORY_HOST_EXTENSION_NAME);
+    tonic_no_exclusive = capabilities2 && HasExtension(out->physical_device_, "VK_EXT_full_screen_exclusive");
+    if (tonic_no_exclusive) device_extensions.push_back("VK_EXT_full_screen_exclusive");
+    std::fprintf(stderr, "  [fullscreen] driver exclusive mode %s\n", tonic_no_exclusive ? "disallowed" : "cannot be ruled out here");
+"#,
+            ),
+        ],
+    ));
+    build.file(edited(
+        std::path::Path::new("../../src/graphics/vulkan_swapchain.cc"),
+        &[
+            flag,
+            (
+                "    info.oldSwapchain = swapchain_;\n",
+                // VkSurfaceFullScreenExclusiveInfoEXT without windows.h; 2 is DISALLOWED.
+                r#"    info.oldSwapchain = swapchain_;
+    struct {
+        VkStructureType sType;
+        const void* pNext;
+        int exclusive;
+    } never{VK_STRUCTURE_TYPE_SURFACE_FULL_SCREEN_EXCLUSIVE_INFO_EXT, info.pNext, 2};
+    if (tonic_no_exclusive) info.pNext = &never;
+"#,
+            ),
+        ],
+    ));
     build.file("replace/host_vulkan_drivers.cc").file("replace/pacing.cc");
     println!("cargo:rerun-if-changed=replace/host_vulkan_drivers.cc");
     println!("cargo:rerun-if-changed=replace/pacing.cc");

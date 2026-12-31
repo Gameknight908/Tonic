@@ -89,6 +89,20 @@ pub enum Note {
     Playing { place: i64, server: String },
     /// Discord's line: in the menus.
     Menus,
+    /// Keep the pointer still while the camera turns, or let it go: Windows
+    /// lets nothing in the box do either.
+    Pointer(Hold),
+}
+
+/// Where the game wants the pointer. It names no place on the screen, so it
+/// cannot put the pointer anywhere but on its own window.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Hold {
+    Free,
+    /// Where it is now.
+    Here,
+    /// The middle of the window, for shift lock and first person.
+    Centre,
 }
 
 impl Note {
@@ -97,6 +111,9 @@ impl Note {
             Self::Browse(url) => format!("browse\t{url}"),
             Self::Playing { place, server } => format!("playing\t{place}\t{server}"),
             Self::Menus => "menus".to_owned(),
+            Self::Pointer(Hold::Free) => "free".to_owned(),
+            Self::Pointer(Hold::Here) => "hold".to_owned(),
+            Self::Pointer(Hold::Centre) => "centre".to_owned(),
         }
     }
 
@@ -110,6 +127,9 @@ impl Note {
                 Some(Self::Playing { place: place.parse().ok().filter(|_| fine)?, server: server.to_owned() })
             }
             ["menus"] => Some(Self::Menus),
+            ["free"] => Some(Self::Pointer(Hold::Free)),
+            ["hold"] => Some(Self::Pointer(Hold::Here)),
+            ["centre"] => Some(Self::Pointer(Hold::Centre)),
             _ => None,
         }
     }
@@ -152,6 +172,9 @@ mod tests {
             Note::Browse("https://www.roblox.com/games/1".into()),
             Note::Playing { place: 1818, server: "ab-12".into() },
             Note::Menus,
+            Note::Pointer(Hold::Free),
+            Note::Pointer(Hold::Here),
+            Note::Pointer(Hold::Centre),
         ] {
             assert_eq!(Note::read(&note.line()), Some(note));
         }

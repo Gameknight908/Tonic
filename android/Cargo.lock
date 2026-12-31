@@ -485,6 +485,7 @@ dependencies = [
  "cordial-guest",
  "cordial-win",
  "libc",
+ "tonic-guard",
  "tracing",
  "windows-sys 0.61.2",
 ]

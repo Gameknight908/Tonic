@@ -7,7 +7,7 @@ use std::io::PipeWriter;
 use std::os::windows::io::AsRawHandle;
 use std::path::Path;
 
-use tonic_guard::{Grant, Outside, Sandboxed};
+use tonic_guard::{Grant, Hold, Outside, Sandboxed};
 use tonic_host::folder::{Folder, asked_account};
 
 /// The folders the client may use: its own account's to change, the rest to
@@ -52,6 +52,18 @@ pub fn start(folder: &Folder, me: &Path, mode: &str, program: &str, output: &Pip
         Some(output.as_raw_handle()),
         outside,
     )
+}
+
+/// Called by the mouse code (`build.rs`). Outside the sandbox this does
+/// nothing.
+#[unsafe(no_mangle)]
+pub extern "C" fn tonic_hold_pointer(how: i32) {
+    let how = match how {
+        1 => Hold::Here,
+        2 => Hold::Centre,
+        _ => Hold::Free,
+    };
+    tonic_guard::send(&tonic_guard::Note::Pointer(how));
 }
 
 /// Starts what web pages need, then gives up starting anything else. `check`

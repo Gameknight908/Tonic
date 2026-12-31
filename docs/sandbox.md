@@ -11,7 +11,7 @@ In case somebody takes a game process over through a hole in Roblox. Code: `shar
 
 ## Testing on Windows
 
-MEASURED on Windows 11: both checks below pass on both clients. UNVERIFIED: everything in the by-hand list further down. Redirect output to a file: the sandboxed process writes to it.
+MEASURED on Windows 11: both checks below pass on both clients, and Fizz works (tried by hand). UNVERIFIED: the rest of the by-hand list further down. Redirect output to a file: the sandboxed process writes to it.
 
 1. `dist\android\TonicAndroid.exe --sandbox-check > check-android.log 2>&1`
 2. `dist\mac\TonicMac.exe --check` (log in `%LOCALAPPDATA%\Tonic\mac\logs\last-run.log`; needs the Mac client downloaded)

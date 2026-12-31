@@ -658,11 +658,12 @@ pub fn report_walls() {
 }
 
 /// Whether this process can start Windows' command prompt, which is what an
-/// attack reaches for.
-fn can_start_a_program() -> bool {
+/// attack reaches for. When it cannot, says what stopped it.
+fn can_start_a_program() -> Result<(), String> {
     let root = std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from);
     let program = root.join(r"System32\cmd.exe");
-    let mut line = command_line(&program, &["/c".into(), "exit".into()]);
+    // Not `command_line`: cmd does not understand a quoted "/c".
+    let mut line = wide(format!(r#""{}" /d /c exit 0"#, program.display()));
     unsafe {
         let mut start: STARTUPINFOW = std::mem::zeroed();
         start.cb = size_of::<STARTUPINFOW>() as u32;
@@ -680,7 +681,7 @@ fn can_start_a_program() -> bool {
             &mut info,
         ) != 0;
         if !started {
-            return false;
+            return Err(last("CreateProcessW"));
         }
         // A full job can let it start and end it at once.
         let mut code = 1;
@@ -688,7 +689,7 @@ fn can_start_a_program() -> bool {
         GetExitCodeProcess(info.hProcess, &mut code);
         CloseHandle(info.hThread);
         CloseHandle(info.hProcess);
-        code == 0
+        if code == 0 { Ok(()) } else { Err(format!("it ended with code {code:#x}")) }
     }
 }
 
@@ -697,9 +698,9 @@ fn can_start_a_program() -> bool {
 /// With `before`, first says whether it could until now, so that a later
 /// "blocked" is known to be this and not the box.
 pub fn block_new_programs(before: bool) {
-    let found = |started| if started { "possible" } else { "blocked" };
     if before {
-        println!("[tonic] sandbox check: starting a program, before the lock: {}", found(can_start_a_program()));
+        let found = can_start_a_program().map_or_else(|why| format!("blocked ({why})"), |()| "possible".into());
+        println!("[tonic] sandbox check: starting a program, before the lock: {found}");
     }
     let policy = 1u32;
     let by_policy = unsafe { SetProcessMitigationPolicy(ProcessChildProcessPolicy, (&raw const policy).cast(), 4) } != 0;
@@ -718,6 +719,6 @@ pub fn block_new_programs(before: bool) {
             ) != 0
             && AssignProcessToJobObject(job, GetCurrentProcess()) != 0
     };
-    let after = if can_start_a_program() { "STILL POSSIBLE" } else { "blocked" };
+    let after = can_start_a_program().map_or_else(|why| format!("blocked ({why})"), |()| "STILL POSSIBLE".into());
     println!("[tonic] sandbox check: starting a program: {after} (policy {by_policy}, job {by_job})");
 }

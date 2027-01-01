@@ -7,7 +7,7 @@ use std::process::{Command, Stdio};
 
 use tonic_host::folder::{ACCOUNTS, Folder, asked_account, guest_path, hold};
 
-use crate::{activity, client, effects, mods, packs, renderer, settings, shaders};
+use crate::{activity, client, effects, gate, mods, packs, renderer, settings, shaders};
 
 unsafe extern "C" {
     fn tonic_import_name(address: u64) -> *const c_char;
@@ -220,6 +220,7 @@ fn apply_settings(folder: &Folder, program: &Path) {
         match shaders::folder() {
             Some(add_on) if metal => {
                 shaders::load_with_the_game(&add_on);
+                gate::enable(folder.account.join("home").join("Library").join("Logs").join("Roblox"));
                 println!("[tonic] shaders: on, from {}", add_on.display());
             }
             Some(_) => println!("[tonic] shaders: off, as they need the Metal renderer"),

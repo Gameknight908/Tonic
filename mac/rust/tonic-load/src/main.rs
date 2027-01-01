@@ -15,6 +15,8 @@ mod dl;
 mod effects;
 #[cfg(windows)]
 mod fps;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod gate;
 #[cfg(windows)]
 mod renderer;
 #[cfg(windows)]

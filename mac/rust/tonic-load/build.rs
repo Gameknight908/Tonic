@@ -172,10 +172,17 @@ fn main() {
     // Every frame shown is counted for the log (src/fps.rs).
     build.file(edited(
         std::path::Path::new("../../src/window/window.cc"),
-        &[(
-            "bool NoteFramePresented(bool game) {\n",
-            "extern \"C\" void tonic_frame(bool game);\nbool NoteFramePresented(bool game) {\n    tonic_frame(game);\n",
-        )],
+        &[
+            (
+                "bool NoteFramePresented(bool game) {\n",
+                "extern \"C\" void tonic_frame(bool game);\nextern \"C\" void tonic_game_window(void* window);\nbool NoteFramePresented(bool game) {\n    tonic_frame(game);\n",
+            ),
+            // The shaders wait for a game (src/gate.rs).
+            (
+                "SDL_SetWindowMinimumSize(window, kSmallestWindow.width, kSmallestWindow.height);\n",
+                "SDL_SetWindowMinimumSize(window, kSmallestWindow.width, kSmallestWindow.height);\n    tonic_game_window(SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));\n",
+            ),
+        ],
     ));
     build.file("replace/steam_overlay.cc").file("replace/x11_pointer.cc");
     build.file("replace/text_file.cc");

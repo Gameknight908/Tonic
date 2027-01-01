@@ -20,14 +20,14 @@ const PUBLIC: [&str; 6] = [
 ];
 
 #[derive(Debug, PartialEq)]
-enum Event {
+pub(crate) enum Event {
     Joined { place: i64, server: String },
     /// Back in the menus; `by_player` if they chose to leave.
     Left { by_player: bool },
 }
 
 #[derive(Default)]
-struct Reader {
+pub(crate) struct Reader {
     /// Whether the last request to join was for a server others may join.
     public: bool,
     teleported: bool,
@@ -36,7 +36,7 @@ struct Reader {
 }
 
 impl Reader {
-    fn read(&mut self, line: &str) -> Option<Event> {
+    pub(crate) fn read(&mut self, line: &str) -> Option<Event> {
         if line.contains("[FLog::GameJoinUtil]") && line.contains("joinGamePost") || line.contains("::initiateTeleportTo") {
             // A private server, party or the like is never offered to others.
             self.public = PUBLIC.iter().any(|method| line.contains(method));
@@ -73,7 +73,7 @@ impl Reader {
 
 /// The lines written to the logs in `folder` since `since`, each handed over
 /// once. `read` remembers how far each file has been taken.
-fn new_lines(folder: &Path, since: SystemTime, read: &mut HashMap<PathBuf, u64>, mut line: impl FnMut(&str)) {
+pub(crate) fn new_lines(folder: &Path, since: SystemTime, read: &mut HashMap<PathBuf, u64>, mut line: impl FnMut(&str)) {
     for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
         let path = entry.path();
         let fresh = entry.metadata().and_then(|m| m.modified()).is_ok_and(|changed| changed >= since);

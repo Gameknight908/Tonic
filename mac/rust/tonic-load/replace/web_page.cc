@@ -155,7 +155,9 @@ Result<std::unique_ptr<webkit::Page>> open_page(webview::Start start) {
                    {"sign_in_value", start.sign_in_value},
                    {"cookies", cookies},
                    {"host_decides", start.host_decides_navigation},
-                   {"app_name", webview::user_agent_name(start.application_name)},
+                   // Untouched, as WKWebView takes it: reshaped for WebKitGTK it loses the
+                   // "RobloxApp/" that makes Roblox draw a page without its website around it.
+                   {"app_name", start.application_name},
                    {"private", start.private_data},
                    {"hidden", start.hidden},
                    {"ad_messages", start.ad_messages}};

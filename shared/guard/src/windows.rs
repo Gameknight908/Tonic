@@ -25,8 +25,8 @@ use windows_sys::Win32::System::Pipes::CreatePipe;
 use windows_sys::Win32::System::Threading::*;
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    ClipCursor, GetClientRect, GetCursorPos, GetForegroundWindow, GetWindowThreadProcessId, MessageBoxW,
-    IDYES, MB_DEFBUTTON2, MB_ICONWARNING, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO, SW_SHOWNORMAL,
+    ClipCursor, FindWindowExW, GetClientRect, GetCursorPos, GetForegroundWindow, GetWindowThreadProcessId,
+    IsWindowVisible, MessageBoxW, IDYES, MB_DEFBUTTON2, MB_ICONWARNING, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO, SW_SHOWNORMAL,
 };
 
 use crate::{is_effects_request, is_roblox_address, Grant, Hold, Note};
@@ -560,7 +560,8 @@ fn pointer_for(game: u32) -> Sender<Hold> {
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => break,
             }
-            let at = (wanted != Hold::Free).then(|| in_front(game)).flatten().and_then(|window| match wanted {
+            let front = (wanted != Hold::Free).then(|| in_front(game)).flatten();
+            let at = front.filter(|&window| !page_over(window)).and_then(|window| match wanted {
                 // Found afresh each time, to follow the window.
                 Hold::Centre => spot(window, true),
                 _ => held.or_else(|| spot(window, false)),
@@ -585,6 +586,14 @@ fn in_front(game: u32) -> Option<HWND> {
     let (window, mut owner) = (unsafe { GetForegroundWindow() }, 0);
     unsafe { GetWindowThreadProcessId(window, &mut owner) };
     (owner == game).then_some(window)
+}
+
+/// Whether a web page covers `window`, which then needs the pointer.
+fn page_over(window: HWND) -> bool {
+    ["TonicWeb", "CordialWinPage"].iter().any(|class| {
+        let page = unsafe { FindWindowExW(window, null_mut(), wide(class).as_ptr(), null()) };
+        !page.is_null() && unsafe { IsWindowVisible(page) } != 0
+    })
 }
 
 /// The one point to hold the pointer on: the middle of `window`'s inside if

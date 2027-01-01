@@ -24,6 +24,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     VK_SHIFT, VK_TAB,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
+    FindWindowExW, IsWindowVisible,
     AdjustWindowRect, ClipCursor, GetClientRect, GetCursorPos, GetForegroundWindow, GetWindowRect, SetCursor, SetCursorPos,
     SWP_NOMOVE, SWP_NOSIZE, WM_INPUT, WM_SETCURSOR, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetWindowTextLengthW,
     GetPropW, GetWindowTextW, RemovePropW, SetPropW, LoadCursorW, LoadIconW, PeekMessageW, IsIconic, MsgWaitForMultipleObjectsEx, MWMO_INPUTAVAILABLE, QS_ALLINPUT, RegisterClassW, SendMessageW, SetWindowPos, SetWindowTextW,
@@ -382,8 +383,18 @@ fn update_lock() {
     // The shader menu draws over the game and needs the pointer.
     // SAFETY: a plain query on our own window.
     let menu = !unsafe { GetPropW(main, windows_sys::w!("VKIntoxMenuOpen")) }.is_null();
-    let wanted =
-        options().mouse_lock && front && !typing && !menu && (dragging || ENGINE_LOCK.load(Ordering::Relaxed));
+    // So does a web page over the game.
+    // SAFETY: a search among our own window's children.
+    let page = unsafe {
+        let page = FindWindowExW(main, std::ptr::null_mut(), windows_sys::w!("CordialWinPage"), std::ptr::null());
+        !page.is_null() && IsWindowVisible(page) != 0
+    };
+    let wanted = options().mouse_lock
+        && front
+        && !typing
+        && !menu
+        && !page
+        && (dragging || ENGINE_LOCK.load(Ordering::Relaxed));
     if wanted == held.is_some() {
         // Windows lets the clip go when the window moves or loses focus.
         if wanted {

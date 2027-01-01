@@ -1,5 +1,5 @@
 //! Web pages inside Roblox. Upstream shows them with a WebKitGTK helper
-//! program; here Edge's WebView2 engine shows them, in a window over the game.
+//! program; here Edge's WebView2 engine shows them, inside the game's window.
 //!
 //! Every WebView2 object lives on one thread of our own. The game's threads ask
 //! it for things through `replace/web_page.cc`, in JSON, and take its events.
@@ -20,6 +20,10 @@ use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentProcessId;
+use windows::Win32::UI::HiDpi::{
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetProcessDpiAwarenessContext,
+};
+use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, HSTRING, Interface, PCWSTR, PWSTR, w};
@@ -201,6 +205,12 @@ fn browse(url: &str) -> bool {
 struct Page {
     id: u64,
     window: HWND,
+    /// The game's window the page sits in; null when it has its own.
+    parent: HWND,
+    /// Where the game's window last was: corner, then size.
+    at: Cell<(i32, i32, i32, i32)>,
+    /// The strip with the close button, which only a page inside has.
+    bar: RefCell<Option<ICoreWebView2Controller>>,
     start: Value,
     controller: RefCell<Option<ICoreWebView2Controller>>,
     view: RefCell<Option<ICoreWebView2>>,
@@ -274,6 +284,8 @@ fn run(inbox: Receiver<Command>, ready: Sender<isize>) {
         );
         let Ok(wake) = wake else { return };
         STATE.with(|s| s.borrow_mut().wake = wake.0 as isize);
+        // Nothing says when the game's window changes size, so look.
+        SetTimer(Some(wake), 1, 100, None);
         let _ = ready.send(wake.0 as isize);
         let mut message = MSG::default();
         while GetMessageW(&mut message, None, 0, 0).0 > 0 {
@@ -290,13 +302,14 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
                 obey(command);
             }
         }
+        WM_TIMER => follow(),
         WM_SIZE | WM_SETFOCUS | WM_MOVE => {
             if let Some(page) = page_of(window)
                 && let Some(controller) = page.controller.borrow().clone()
             {
                 unsafe {
                     match message {
-                        WM_SIZE => fit(&controller, window),
+                        WM_SIZE => fit(&page),
                         WM_MOVE => {
                             let _ = controller.NotifyParentWindowPositionChanged();
                         }
@@ -321,11 +334,59 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
     unsafe { DefWindowProcW(window, message, w, l) }
 }
 
-unsafe fn fit(controller: &ICoreWebView2Controller, window: HWND) {
+/// The close strip's height, in this screen's pixels.
+fn bar_height(page: &Page) -> i32 {
+    if page.parent.is_invalid() {
+        return 0;
+    }
+    40 * unsafe { GetDpiForWindow(page.window) }.max(96) as i32 / 96
+}
+
+fn fit(page: &Page) {
     let mut area = RECT::default();
+    if unsafe { GetClientRect(page.window, &mut area) }.is_err() {
+        return;
+    }
+    let height = bar_height(page);
+    let bar = page.bar.borrow().clone();
+    let view = page.controller.borrow().clone();
     unsafe {
-        if GetClientRect(window, &mut area).is_ok() {
-            let _ = controller.SetBounds(area);
+        if let Some(bar) = bar {
+            let _ = bar.SetBounds(RECT { bottom: height, ..area });
+        }
+        if let Some(view) = view {
+            let _ = view.SetBounds(RECT { top: height, ..area });
+        }
+    }
+}
+
+/// Keeps pages inside the game's window the size of it.
+fn follow() {
+    let pages: Vec<Rc<Page>> = STATE.with(|s| s.borrow().pages.values().cloned().collect());
+    for page in pages {
+        if page.parent.is_invalid() {
+            continue;
+        }
+        let (mut area, mut corner) = (RECT::default(), POINT::default());
+        unsafe {
+            // Nothing to follow while it is minimised.
+            if GetClientRect(page.parent, &mut area).is_err()
+                || area.right <= 0
+                || !ClientToScreen(page.parent, &mut corner).as_bool()
+            {
+                continue;
+            }
+        }
+        let now = (corner.x, corner.y, area.right, area.bottom);
+        if page.at.replace(now) == now {
+            continue;
+        }
+        let controller = page.controller.borrow().clone();
+        unsafe {
+            let _ = SetWindowPos(page.window, None, 0, 0, area.right, area.bottom, SWP_NOZORDER | SWP_NOACTIVATE);
+            if let Some(controller) = controller {
+                let _ = controller.NotifyParentWindowPositionChanged();
+            }
         }
     }
 }
@@ -362,44 +423,59 @@ fn game_window() -> Option<HWND> {
     found
 }
 
-fn make_window() -> Option<HWND> {
-    let game = game_window();
-    let (mut x, mut y, mut width, mut height) = (CW_USEDEFAULT, CW_USEDEFAULT, 1100, 750);
-    if let Some(game) = game {
+/// A window for a page and, where it sits inside the game's, that window. The
+/// game runs on another thread, so the page sends it no notices.
+fn make_window() -> Option<(HWND, HWND)> {
+    let instance = unsafe { GetModuleHandleW(None) }.ok().map(Into::into);
+    if let Some(game) = game_window() {
         let mut area = RECT::default();
-        let mut corner = POINT::default();
-        unsafe {
-            if GetClientRect(game, &mut area).is_ok() && ClientToScreen(game, &mut corner).as_bool() {
-                let mut outer = RECT { left: 0, top: 0, right: area.right, bottom: area.bottom };
-                let _ = AdjustWindowRectEx(&mut outer, WS_OVERLAPPEDWINDOW, false, Default::default());
-                (width, height) = (outer.right - outer.left, outer.bottom - outer.top);
-                // The title bar stays on screen.
-                (x, y) = (corner.x + outer.left, (corner.y + outer.top).max(0));
-            }
-        }
+        let window = unsafe {
+            GetClientRect(game, &mut area).ok()?;
+            CreateWindowExW(
+                WS_EX_NOPARENTNOTIFY,
+                CLASS,
+                w!("Roblox web page"),
+                WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
+                0,
+                0,
+                area.right,
+                area.bottom,
+                Some(game),
+                None,
+                instance,
+                None,
+            )
+        };
+        return window.ok().map(|window| (window, game));
     }
-    unsafe {
+    // No game window to sit in, so one of its own.
+    let window = unsafe {
         CreateWindowExW(
             Default::default(),
             CLASS,
             w!("Roblox web page"),
             WS_OVERLAPPEDWINDOW,
-            x,
-            y,
-            width,
-            height,
-            game,
+            CW_USEDEFAULT,
+            CW_USEDEFAULT,
+            1100,
+            750,
             None,
-            GetModuleHandleW(None).ok().map(Into::into),
+            None,
+            instance,
             None,
         )
-        .ok()
-    }
+    };
+    window.ok().map(|window| (window, HWND::default()))
 }
 
 /// Starts WebView2's own programs now and holds them with a page nobody sees,
 /// so that pages still open once this process may start none.
 pub fn warm() -> bool {
+    // WebView2 refuses new pages once a process's DPI awareness is not what it
+    // was at the first. The game's window library sets this one later.
+    unsafe {
+        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    }
     let (ready, waited) = channel();
     post(Command::Warm(ready));
     waited.recv_timeout(std::time::Duration::from_secs(20)).unwrap_or(false)
@@ -456,11 +532,19 @@ fn close(id: u64) {
     let Some(page) = STATE.with(|s| s.borrow_mut().pages.remove(&id)) else { return };
     page.view.borrow_mut().take();
     let controller = page.controller.borrow_mut().take();
+    let bar = page.bar.borrow_mut().take();
     unsafe {
+        if let Some(bar) = bar {
+            let _ = bar.Close();
+        }
         if let Some(controller) = controller {
             let _ = controller.Close();
         }
         let _ = DestroyWindow(page.window);
+        // The keys go back to the game.
+        if page.visible.get() && !page.parent.is_invalid() {
+            let _ = SetFocus(Some(page.parent));
+        }
     }
 }
 
@@ -471,12 +555,15 @@ fn give_up(id: u64, why: &str) {
 }
 
 fn open(id: u64, start: Value) {
-    let Some(window) = make_window() else {
+    let Some((window, parent)) = make_window() else {
         return give_up(id, "no window could be made");
     };
     let page = Rc::new(Page {
         id,
         window,
+        parent,
+        at: Cell::default(),
+        bar: RefCell::default(),
         controller: RefCell::default(),
         view: RefCell::default(),
         waiting: RefCell::default(),
@@ -542,11 +629,14 @@ fn start_engine() {
 /// Puts the engine's view into the page's window.
 fn attach(environment: &ICoreWebView2Environment, page: &Rc<Page>) {
     let id = page.id;
+    let again = environment.clone();
     let handler = CreateCoreWebView2ControllerCompletedHandler::create(Box::new(move |result, controller| {
         match (self::page(id), controller) {
             (Some(page), Some(controller)) => {
                 if let Err(error) = set_up(&page, controller) {
                     give_up(id, &format!("setting it up failed ({error})"));
+                } else if !page.parent.is_invalid() {
+                    add_bar(&again, &page);
                 }
             }
             // Closed while the engine was starting.
@@ -569,6 +659,45 @@ fn attach(environment: &ICoreWebView2Environment, page: &Rc<Page>) {
     };
     if let Err(error) = made {
         give_up(id, &format!("no view could be made ({error})"));
+    }
+}
+
+/// The strip above a page inside the game's window, which has no title bar.
+const BAR: PCWSTR = w!(
+    "<!doctype html><meta charset=utf-8><style>html,body{margin:0;height:100%;overflow:hidden;\
+background:#111214;user-select:none}body{display:flex;justify-content:flex-end}button{border:0;width:48px;\
+background:none;color:#d5d7da;font:16px 'Segoe UI';cursor:pointer}button:hover{background:#26282c;color:#fff}\
+</style><button title=Close aria-label=Close onclick=\"chrome.webview.postMessage('close')\">&#10005;</button>"
+);
+
+fn add_bar(environment: &ICoreWebView2Environment, page: &Rc<Page>) {
+    let id = page.id;
+    let handler = CreateCoreWebView2ControllerCompletedHandler::create(Box::new(move |_, controller| {
+        let Some(controller) = controller else {
+            say(format_args!("the close button could not be shown"));
+            return Ok(());
+        };
+        // Closed while it was being made.
+        let Some(page) = self::page(id) else { return unsafe { controller.Close() } };
+        let window = page.window.0 as isize;
+        let pressed = WebMessageReceivedEventHandler::create(Box::new(move |_, _| unsafe {
+            // Closed from the window's own turn, not from inside the strip.
+            PostMessageW(Some(HWND(window as _)), WM_CLOSE, WPARAM(0), LPARAM(0))
+        }));
+        let mut token = 0i64;
+        unsafe {
+            let view = controller.CoreWebView2()?;
+            view.Settings()?.SetAreDefaultContextMenusEnabled(false)?;
+            view.add_WebMessageReceived(&pressed, &mut token)?;
+            view.NavigateToString(BAR)?;
+            controller.SetIsVisible(page.visible.get())?;
+        }
+        *page.bar.borrow_mut() = Some(controller);
+        fit(&page);
+        Ok(())
+    }));
+    if let Err(error) = unsafe { environment.CreateCoreWebView2Controller(page.window, &handler) } {
+        say(format_args!("the close button could not be shown: {error}"));
     }
 }
 
@@ -611,7 +740,7 @@ fn set_up(page: &Rc<Page>, controller: ICoreWebView2Controller) -> windows::core
     let view = unsafe { controller.CoreWebView2()? };
     *page.controller.borrow_mut() = Some(controller.clone());
     unsafe {
-        fit(&controller, page.window);
+        fit(page);
         let settings = view.Settings()?;
         settings.SetIsStatusBarEnabled(false)?;
         settings.SetAreDevToolsEnabled(tonic_host::report::debugging())?;
@@ -667,14 +796,26 @@ fn navigate(page: &Page, view: &ICoreWebView2, url: &str) {
 }
 
 fn show(page: &Page, visible: bool) {
-    page.visible.set(visible);
+    let was = page.visible.replace(visible);
     let controller = page.controller.borrow().clone();
+    let bar = page.bar.borrow().clone();
+    let inside = !page.parent.is_invalid();
     unsafe {
         let _ = ShowWindow(page.window, if visible { SW_SHOW } else { SW_HIDE });
+        if let Some(bar) = bar {
+            let _ = bar.SetIsVisible(visible);
+        }
+        if inside && was && !visible {
+            let _ = SetFocus(Some(page.parent));
+        }
         if let Some(controller) = controller {
             let _ = controller.SetIsVisible(visible);
             if visible {
-                let _ = SetForegroundWindow(page.window);
+                if inside {
+                    let _ = SetWindowPos(page.window, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+                } else {
+                    let _ = SetForegroundWindow(page.window);
+                }
                 let _ = controller.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
             }
         }

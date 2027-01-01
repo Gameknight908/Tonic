@@ -1,4 +1,4 @@
-//! Roblox's own web pages, shown in a WebView2 window. The engine asks for one
+//! Roblox's own web pages, shown by WebView2 inside the game's window. The engine asks for one
 //! with `openWindow` (the challenges of sign-up among them), or with
 //! `OPEN_CAPTCHA_VIEW` for the security check, and the page answers through the
 //! bridge the Android app gives its web views.
@@ -133,7 +133,7 @@ pub use window::{close, open, open_with, take_asked, tick, warm};
 
 #[cfg(windows)]
 mod window {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::num::NonZeroIsize;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
@@ -142,14 +142,21 @@ mod window {
     use cordial_win_gfx::input::Input;
     use raw_window_handle::{HandleError, HasWindowHandle, RawWindowHandle, Win32WindowHandle, WindowHandle};
     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+    use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::UI::HiDpi::{
+        GetDpiForWindow, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+    };
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        AdjustWindowRect, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, LoadCursorW,
-        RegisterClassW, ShowWindow, TranslateMessage, CW_USEDEFAULT, IDC_ARROW, MSG, SW_SHOW, WM_CLOSE, WNDCLASSW,
-        WS_OVERLAPPEDWINDOW,
+        AdjustWindowRect, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect,
+        GetMessageW, LoadCursorW, RegisterClassW, SetWindowPos, ShowWindow, TranslateMessage, CW_USEDEFAULT, HWND_TOP,
+        IDC_ARROW, MSG, SWP_NOACTIVATE, SWP_NOZORDER, SW_SHOW, WM_CLOSE, WNDCLASSW, WS_CHILD, WS_CLIPCHILDREN,
+        WS_CLIPSIBLINGS, WS_EX_NOPARENTNOTIFY, WS_OVERLAPPEDWINDOW,
     };
     use wry::cookie::Cookie;
-    use wry::{NewWindowResponse, WebContext, WebView, WebViewBuilder};
+    use wry::dpi::{PhysicalPosition, PhysicalSize};
+    use wry::{NewWindowResponse, Rect, WebContext, WebView, WebViewBuilder, WebViewExtWindows};
 
     use super::is_roblox_page;
 
@@ -176,8 +183,20 @@ mod window {
     static WANTED: Mutex<Option<Wanted>> = Mutex::new(None);
     static CLOSING: AtomicBool = AtomicBool::new(false);
 
+    /// The strip above a page inside the game's window, which has no title bar.
+    const BAR: &str = "<!doctype html><meta charset=utf-8><style>html,body{margin:0;height:100%;overflow:hidden;\
+background:#111214;user-select:none}body{display:flex;justify-content:flex-end}button{border:0;width:48px;\
+background:none;color:#d5d7da;font:16px 'Segoe UI';cursor:pointer}button:hover{background:#26282c;color:#fff}\
+</style><button title=Close aria-label=Close onclick=\"window.ipc.postMessage('close')\">&#10005;</button>";
+
     struct Page {
         window: HWND,
+        /// The game's window the page sits in; null when it has its own.
+        parent: HWND,
+        /// Where the game's window last was: corner, then size.
+        at: Cell<(i32, i32, i32, i32)>,
+        /// The strip with the close button, which only a page inside has.
+        bar: Option<WebView>,
         view: WebView,
         // Outlives the view made from it.
         _context: Box<WebContext>,
@@ -238,7 +257,8 @@ mod window {
         }
     }
 
-    fn make_window(shown: bool) -> Option<HWND> {
+    /// A window for a page: inside `parent`, or one of its own when that is null.
+    fn make_window(shown: bool, parent: HWND) -> Option<HWND> {
         let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
         let (class, title) = (wide("CordialWinPage"), wide("Roblox"));
         // SAFETY: NUL-terminated strings and structures that live through the calls.
@@ -251,17 +271,23 @@ mod window {
             wc.hCursor = LoadCursorW(std::ptr::null_mut(), IDC_ARROW);
             RegisterClassW(&wc);
             let mut r = RECT { left: 0, top: 0, right: 480, bottom: 640 };
-            AdjustWindowRect(&mut r, WS_OVERLAPPEDWINDOW, 0);
+            let (ex, style, at) = if parent.is_null() {
+                AdjustWindowRect(&mut r, WS_OVERLAPPEDWINDOW, 0);
+                (0, WS_OVERLAPPEDWINDOW, CW_USEDEFAULT)
+            } else {
+                GetClientRect(parent, &mut r);
+                (WS_EX_NOPARENTNOTIFY, WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS, 0)
+            };
             let window = CreateWindowExW(
-                0,
+                ex,
                 class.as_ptr(),
                 title.as_ptr(),
-                WS_OVERLAPPEDWINDOW,
-                CW_USEDEFAULT,
-                CW_USEDEFAULT,
+                style,
+                at,
+                at,
                 r.right - r.left,
                 r.bottom - r.top,
-                std::ptr::null_mut(),
+                parent,
                 std::ptr::null_mut(),
                 module,
                 std::ptr::null(),
@@ -271,8 +297,53 @@ mod window {
             }
             if shown {
                 ShowWindow(window, SW_SHOW);
+                if !parent.is_null() {
+                    SetWindowPos(window, HWND_TOP, 0, 0, r.right, r.bottom, SWP_NOACTIVATE);
+                }
             }
             Some(window)
+        }
+    }
+
+    /// Where the close strip and the page go in a window of this size.
+    fn areas(window: HWND, width: i32, height: i32) -> (Rect, Rect) {
+        // SAFETY: a plain query.
+        let bar = 40 * unsafe { GetDpiForWindow(window) }.max(96) as i32 / 96;
+        let rect = |top: i32, tall: i32| Rect {
+            position: PhysicalPosition::new(0, top).into(),
+            size: PhysicalSize::new(width.max(1), tall.max(1)).into(),
+        };
+        (rect(0, bar), rect(bar, height - bar))
+    }
+
+    /// Keeps a page inside the game's window the size of it. The game's window
+    /// is this thread's.
+    fn follow(page: &Page) {
+        if page.parent.is_null() {
+            return;
+        }
+        // SAFETY: plain queries into values of our own, then our own window.
+        unsafe {
+            let mut area: RECT = std::mem::zeroed();
+            let mut corner = std::mem::zeroed();
+            // Nothing to follow while it is minimised.
+            if GetClientRect(page.parent, &mut area) == 0
+                || area.right <= 0
+                || ClientToScreen(page.parent, &mut corner) == 0
+            {
+                return;
+            }
+            let now = (corner.x, corner.y, area.right, area.bottom);
+            if page.at.replace(now) == now {
+                return;
+            }
+            SetWindowPos(page.window, std::ptr::null_mut(), 0, 0, area.right, area.bottom, SWP_NOZORDER | SWP_NOACTIVATE);
+            let (bar, view) = areas(page.window, area.right, area.bottom);
+            if let Some(strip) = &page.bar {
+                let _ = strip.set_bounds(bar);
+            }
+            let _ = page.view.set_bounds(view);
+            let _ = page.view.controller().NotifyParentWindowPositionChanged();
         }
     }
 
@@ -282,11 +353,12 @@ mod window {
         cookies: &[(&'static str, String, bool)],
         send: &std::sync::mpsc::Sender<Input>,
     ) -> Result<Page, String> {
-        let window = make_window(true).ok_or("could not open a window")?;
+        let parent = cordial_win_gfx::window::MAIN.load(Ordering::Relaxed) as HWND;
+        let window = make_window(true, parent).ok_or("could not open a window")?;
         let mut context = Box::new(WebContext::new(Some(crate::paths::own_dir().join("webview"))));
         let answers: Arc<Mutex<Vec<(String, bool)>>> = Arc::default();
         let (to_engine, to_page) = (send.clone(), answers.clone());
-        let view = WebViewBuilder::new_with_web_context(&mut context)
+        let mut builder = WebViewBuilder::new_with_web_context(&mut context)
             .with_user_agent(agent)
             .with_initialization_script(BRIDGE)
             .with_navigation_handler(|to| is_roblox_page(&to) || to == "about:blank")
@@ -312,13 +384,44 @@ mod window {
                         q.push((script, event.kind == CaptchaEventKind::Success));
                     }
                 }
+            });
+        let mut size = (0, 0);
+        if !parent.is_null() {
+            // SAFETY: a plain query into a value of our own.
+            unsafe {
+                let mut area: RECT = std::mem::zeroed();
+                GetClientRect(window, &mut area);
+                size = (area.right, area.bottom);
+            }
+            builder = builder.with_bounds(areas(window, size.0, size.1).1);
+        }
+        let built = if parent.is_null() {
+            builder.build(&Handle(window))
+        } else {
+            builder.build_as_child(&Handle(window))
+        };
+        let view = built.map_err(|e| {
+            // SAFETY: our own window.
+            unsafe { DestroyWindow(window) };
+            format!("could not show the page (is Microsoft Edge WebView2 installed?): {e}")
+        })?;
+        // The same context as the page, so that it needs no new program.
+        let bar = (!parent.is_null())
+            .then(|| {
+                WebViewBuilder::new_with_web_context(&mut context)
+                    .with_html(BAR)
+                    .with_focused(false)
+                    .with_bounds(areas(window, size.0, size.1).0)
+                    .with_ipc_handler(|request| {
+                        if request.body() == "close" {
+                            close();
+                        }
+                    })
+                    .build_as_child(&Handle(window))
+                    .map_err(|e| println!("web page: the close button could not be shown: {e}"))
+                    .ok()
             })
-            .build(&Handle(window))
-            .map_err(|e| {
-                // SAFETY: our own window.
-                unsafe { DestroyWindow(window) };
-                format!("could not show the page (is Microsoft Edge WebView2 installed?): {e}")
-            })?;
+            .flatten();
         // Before the first request, so the page starts as the device the app is.
         let mut given = 0;
         for (name, value, hidden) in cookies {
@@ -334,7 +437,7 @@ mod window {
             }
         }
         println!("web page: {given} of the app's cookies given to it");
-        let page = Page { window, view, _context: context, answers };
+        let page = Page { window, parent, at: Cell::default(), bar, view, _context: context, answers };
         if let Err(e) = page.view.load_url(address) {
             drop_page(page);
             return Err(format!("could not load the page: {e}"));
@@ -343,18 +446,31 @@ mod window {
     }
 
     fn drop_page(page: Page) {
-        let window = page.window;
+        let (window, parent) = (page.window, page.parent);
         drop(page);
-        // SAFETY: our own window, once.
-        unsafe { DestroyWindow(window) };
+        // SAFETY: our own window, once, and then the keys go back to the game.
+        unsafe {
+            DestroyWindow(window);
+            if !parent.is_null() {
+                SetFocus(parent);
+            }
+        }
     }
 
     /// Starts WebView2's own programs now and holds them with a page nobody
     /// sees, so that pages still open once this process may start none.
     pub fn warm() -> bool {
+        // WebView2 refuses new pages once a process's DPI awareness is not what
+        // it was at the first. The game's window can set this one later.
+        if std::env::var_os("CORDIAL_WIN_HIGH_DPI").is_some()
+            || std::env::var("TONIC_WINDOW").is_ok_and(|w| w == "fullscreen")
+        {
+            // SAFETY: a setting of this process, made before its first window.
+            unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+        }
         let (ready, waited) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let Some(window) = make_window(false) else { return };
+            let Some(window) = make_window(false, std::ptr::null_mut()) else { return };
             let mut context = WebContext::new(Some(crate::paths::own_dir().join("webview")));
             let view = WebViewBuilder::new_with_web_context(&mut context)
                 .with_visible(false)
@@ -404,6 +520,7 @@ mod window {
         PAGE.with(|p| {
             let p = p.borrow();
             let Some(page) = p.as_ref() else { return };
+            follow(page);
             let due = page.answers.lock().map(|mut q| std::mem::take(&mut *q)).unwrap_or_default();
             for (script, passed) in due {
                 // Closed once the page has taken the answer, not on a guess.

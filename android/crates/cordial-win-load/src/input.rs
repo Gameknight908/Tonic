@@ -139,7 +139,15 @@ fn pass(e: &Engine, text: &mut Text, last: &mut Option<(f32, f32)>, closed: &str
         // As upstream does when the check's window goes: focus is back.
         // The loop's to act on.
         Input::Closed | Input::Resized { .. } => {}
-        Input::PageClosed if crate::webpage::engine_window() => report(e.window_closed(closed)),
+        Input::PageClosed if crate::webpage::engine_window() => {
+            report(e.window_closed(closed));
+            // The Robux screen only holds its page: closing that leaves the
+            // screen up, so press the app's own Back as a phone would.
+            if crate::webpage::closed_by_hand() && engine::screen() == "PurchaseRobux" {
+                println!("web window: closed by hand on PurchaseRobux, going back");
+                report(e.bridge_bare("com_roblox_engine_jni_NativeGLInterface_nativeHandleBackPressed"));
+            }
+        }
         Input::PageClosed => report(e.strings(
             "com_roblox_engine_jni_NativeGLInterface_nativeBroadcastEventWithNamespace",
             "com/roblox/engine/jni/NativeGLInterface",

@@ -69,6 +69,13 @@ pub fn set_engine_window(yes: bool) {
     FOR_ENGINE.store(yes, std::sync::atomic::Ordering::Release);
 }
 
+/// Whether the person closed the page, with ✕: not the engine, nor a passed check.
+static BY_HAND: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn closed_by_hand() -> bool {
+    BY_HAND.swap(false, std::sync::atomic::Ordering::AcqRel)
+}
+
 /// Whether a page is Roblox's own, over HTTPS on the usual port: the only kind
 /// the window goes to and the only kind the bridge listens to.
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -238,9 +245,14 @@ background:none;color:#d5d7da;font:16px 'Segoe UI';cursor:pointer}button:hover{b
         CLOSING.store(true, Ordering::Release);
     }
 
+    fn close_by_hand() {
+        super::BY_HAND.store(true, Ordering::Release);
+        close();
+    }
+
     unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
         if message == WM_CLOSE {
-            close();
+            close_by_hand();
             return 0;
         }
         // SAFETY: the arguments Windows gave us.
@@ -414,7 +426,7 @@ background:none;color:#d5d7da;font:16px 'Segoe UI';cursor:pointer}button:hover{b
                     .with_bounds(areas(window, size.0, size.1).0)
                     .with_ipc_handler(|request| {
                         if request.body() == "close" {
-                            close();
+                            close_by_hand();
                         }
                     })
                     .build_as_child(&Handle(window))
@@ -503,6 +515,7 @@ background:none;color:#d5d7da;font:16px 'Segoe UI';cursor:pointer}button:hover{b
                 drop_page(old);
             }
             CLOSING.store(false, Ordering::Release);
+            super::BY_HAND.store(false, Ordering::Release);
             match make(&address, &agent, &cookies, send) {
                 Ok(page) => PAGE.with(|p| *p.borrow_mut() = Some(page)),
                 Err(e) => {

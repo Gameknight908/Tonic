@@ -114,12 +114,6 @@ fn main() {
         "graphics/coregraphics",
         "graphics/coretext",
         "graphics/corevideo",
-        "graphics/metal",
-        "graphics/metal_command",
-        "graphics/metal_encoder",
-        "graphics/metal_layer",
-        "graphics/metal_pipeline",
-        "graphics/metal_shader",
         "graphics/opengl",
         "graphics/opengl_textures",
         "graphics/quartzcore",
@@ -199,6 +193,10 @@ fn main() {
     // it would fail rather than quietly go without.
     metal(&mut renderer, &vulkan_headers);
     metal_sources(&mut renderer);
+    // The Metal calls themselves, which every draw goes through.
+    for name in ["metal", "metal_command", "metal_encoder", "metal_layer", "metal_pipeline", "metal_shader"] {
+        renderer.file(darwin.join(format!("graphics/{name}.cc")));
+    }
     renderer.define("NIGHTCAP_HAVE_WINDOW", "1").flag("-flto");
     for object in renderer.compile_intermediates() {
         build.object(object);

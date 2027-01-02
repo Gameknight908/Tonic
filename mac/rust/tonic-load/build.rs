@@ -39,8 +39,10 @@ fn main() {
         .include(window_icon(&out))
         .include(sdl.join("include"))
         .define("NIGHTCAP_HAVE_SDL3", "1")
-        .define("NIGHTCAP_PROJECT_VERSION", "\"0\"")
-        .file("glue.cc");
+        .define("NIGHTCAP_PROJECT_VERSION", "\"0\"");
+    // The renderer is built from the same settings, before any file is added.
+    let mut renderer = build.clone();
+    build.file("glue.cc");
     // Every source in these folders, so files added upstream are picked up.
     for folder in [
         "../../src/macho",
@@ -192,6 +194,25 @@ fn main() {
     ));
     build.file("foundation_stubs.cc");
     println!("cargo:rerun-if-changed=foundation_stubs.cc");
+    // The renderer gets link-time optimisation. GCC 16 crashes doing it to all
+    // of the above. The objects hold no machine code, so a link that skipped
+    // it would fail rather than quietly go without.
+    metal(&mut renderer, &vulkan_headers);
+    metal_sources(&mut renderer);
+    renderer.define("NIGHTCAP_HAVE_WINDOW", "1").flag("-flto");
+    for object in renderer.compile_intermediates() {
+        build.object(object);
+    }
+    // Only gcc's own ar can index link-time objects.
+    build.archiver(build.get_compiler().path().with_file_name("gcc-ar.exe"));
+    // rustc turns gcc's plugin off on Windows; without it those objects are
+    // not read out of an archive.
+    println!("cargo:rustc-link-arg=-fuse-linker-plugin");
+    // On Windows ld then counts the same template code, made on both sides of
+    // the optimiser, as defined twice. The copies are alike; it keeps one. This
+    // covers the whole link, so it would also hide a real clash between a
+    // stand-in in replace/ and upstream's own after a merge.
+    println!("cargo:rustc-link-arg=-Wl,--allow-multiple-definition");
     build.compile("nightcap_loader");
     program_icon(&build, &out);
     vulkan_import_library(&build, &vulkan_headers, &out);
@@ -264,6 +285,10 @@ fn metal(build: &mut cc::Build, headers: &std::path::Path) {
         .include("../../src/metal")
         .include("../../src/window")
         .include(headers);
+}
+
+/// Their sources, and the Vulkan code they stand on.
+fn metal_sources(build: &mut cc::Build) {
     for folder in ["../../src/air", "../../src/metal", "../../src/upscale"] {
         for entry in std::fs::read_dir(folder).expect("reading the source folder") {
             let path = entry.expect("reading the source folder").path();

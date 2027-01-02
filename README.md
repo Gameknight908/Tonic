@@ -11,6 +11,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue" alt="License: GPL-3.0-or-later"></a>
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20(x64)-lightgrey" alt="Windows 10 and 11, 64-bit">
   <img src="https://img.shields.io/badge/status-early%20test%20build-orange" alt="Early test build">
+  <a href="https://dsc.gg/tonicroblox"><img src="https://img.shields.io/badge/discord-join-5865F2?logo=discord&logoColor=white" alt="Join the Discord"></a>
 </p>
 
 <p align="center">

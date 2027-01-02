@@ -30,6 +30,8 @@ fn main() {
             .define("CMAKE_C_COMPILER", "clang-cl")
             .define("CMAKE_CXX_COMPILER", "clang-cl")
             .define("CMAKE_POLICY_VERSION_MINIMUM", "3.5")
+            .define("CMAKE_INTERPROCEDURAL_OPTIMIZATION", "ON")
+            .define("CMAKE_POLICY_DEFAULT_CMP0069", "NEW")
             .cxxflag("/EHsc")
             .cxxflag("/utf-8")
             .cxxflag("/DWIN32")

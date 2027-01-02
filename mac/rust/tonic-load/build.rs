@@ -40,8 +40,10 @@ fn main() {
         .include(sdl.join("include"))
         .define("NIGHTCAP_HAVE_SDL3", "1")
         .define("NIGHTCAP_PROJECT_VERSION", "\"0\"");
-    // The renderer is built from the same settings, before any file is added.
-    let mut renderer = build.clone();
+    // What the link-time optimiser cannot take: files written partly in
+    // assembly, which it cannot see into, and those with Mac variadic functions
+    // (MAC_VARIADIC), as GCC 16.2 crashes reading two of them together.
+    let mut plain = build.clone();
     build.file("glue.cc");
     // Every source in these folders, so files added upstream are picked up.
     for folder in [
@@ -55,7 +57,11 @@ fn main() {
             let path = entry.expect("reading the source folder").path();
             if path.extension().is_some_and(|e| e == "cc") {
                 let adapted = path.file_name().is_some_and(|n| n == "thread_locals.cc");
-                build.file(if adapted { edited(&path, &TLV_CACHE) } else { path });
+                if adapted {
+                    plain.file(edited(&path, &TLV_CACHE));
+                } else {
+                    build.file(path);
+                }
             }
         }
     }
@@ -68,13 +74,14 @@ fn main() {
         "libsystem/malloc_zone",
         "libsystem/sort",
         "objc/libobjc",
-        "objc/objc_call",
         "objc/objc_class",
         "objc/objc_forward",
-        "objc/objc_msgsend",
         "objc/objc_object",
     ] {
         build.file(darwin.join(format!("{name}.cc")));
+    }
+    for name in ["objc/objc_call", "objc/objc_msgsend"] {
+        plain.file(darwin.join(format!("{name}.cc")));
     }
     // Nightcap's Foundation and CoreFoundation. The files left out need
     // sockets or file watching, which `foundation_stubs.cc` stands in for.
@@ -83,7 +90,12 @@ fn main() {
         let name = entry.expect("reading the Foundation sources").file_name();
         let name = name.to_string_lossy();
         if name.ends_with(".cc") && !NOT_YET.contains(&&*name) {
-            build.file(darwin.join("foundation").join(&*name));
+            let file = darwin.join("foundation").join(&*name);
+            if MAC_VARIADIC.contains(&&*name) {
+                plain.file(file);
+            } else {
+                build.file(file);
+            }
         }
     }
     // Nightcap's networking is written for curl, built from its sources.
@@ -114,6 +126,12 @@ fn main() {
         "graphics/coregraphics",
         "graphics/coretext",
         "graphics/corevideo",
+        "graphics/metal",
+        "graphics/metal_command",
+        "graphics/metal_encoder",
+        "graphics/metal_layer",
+        "graphics/metal_pipeline",
+        "graphics/metal_shader",
         "graphics/opengl",
         "graphics/opengl_textures",
         "graphics/quartzcore",
@@ -188,24 +206,24 @@ fn main() {
     ));
     build.file("foundation_stubs.cc");
     println!("cargo:rerun-if-changed=foundation_stubs.cc");
-    // The renderer gets link-time optimisation. GCC 16 crashes doing it to all
-    // of the above. The objects hold no machine code, so a link that skipped
-    // it would fail rather than quietly go without.
-    metal(&mut renderer, &vulkan_headers);
-    metal_sources(&mut renderer);
-    // The Metal calls themselves, which every draw goes through.
-    for name in ["metal", "metal_command", "metal_encoder", "metal_layer", "metal_pipeline", "metal_shader"] {
-        renderer.file(darwin.join(format!("graphics/{name}.cc")));
-    }
-    renderer.define("NIGHTCAP_HAVE_WINDOW", "1").flag("-flto");
-    for object in renderer.compile_intermediates() {
+    // Link-time optimisation for all of it but `plain`. Those objects hold no
+    // machine code, so a link that skipped it would fail rather than quietly go
+    // without.
+    for object in plain.compile_intermediates() {
         build.object(object);
     }
+    build.flag("-flto");
     // Only gcc's own ar can index link-time objects.
-    build.archiver(build.get_compiler().path().with_file_name("gcc-ar.exe"));
+    // Named as the compiler is, which differs when this is built from Linux.
+    let compiler = build.get_compiler();
+    let name = compiler.path().file_name().unwrap_or_default().to_string_lossy();
+    build.archiver(compiler.path().with_file_name(name.replace("g++", "gcc-ar")));
     // rustc turns gcc's plugin off on Windows; without it those objects are
     // not read out of an archive.
     println!("cargo:rustc-link-arg=-fuse-linker-plugin");
+    // The stack assumption the C++ is compiled with, said again for the code
+    // made at the link.
+    println!("cargo:rustc-link-arg=-mincoming-stack-boundary=4");
     // On Windows ld then counts the same template code, made on both sides of
     // the optimiser, as defined twice. The copies are alike; it keeps one. This
     // covers the whole link, so it would also hide a real clash between a
@@ -283,10 +301,6 @@ fn metal(build: &mut cc::Build, headers: &std::path::Path) {
         .include("../../src/metal")
         .include("../../src/window")
         .include(headers);
-}
-
-/// Their sources, and the Vulkan code they stand on.
-fn metal_sources(build: &mut cc::Build) {
     for folder in ["../../src/air", "../../src/metal", "../../src/upscale"] {
         for entry in std::fs::read_dir(folder).expect("reading the source folder") {
             let path = entry.expect("reading the source folder").path();

@@ -9,8 +9,8 @@ license = "GPL-3.0-or-later"
 
 [profile.release]
 # Optimise Tonic's Rust crates together (tonic-load/build.rs does the same for
-# the renderer's C++). Roblox itself runs as it is, so this only trims Tonic's
-# own layer.
+# its C++, and ci/build-windows.ps1 for the C libraries). Roblox itself runs as
+# it is, so this only trims Tonic's own layer.
 lto = true
 codegen-units = 1
 debug = 1

@@ -1,0 +1,4 @@
+# The C++ libraries are built with link-time optimisation, which Microsoft's
+# linker cannot read. lld-link comes with the same LLVM as clang-cl.
+[target.x86_64-pc-windows-msvc]
+linker = "lld-link"

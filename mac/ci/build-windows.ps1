@@ -18,6 +18,11 @@ $target = Join-Path $tonic 'build\mac'
 if ($target.Contains(' ')) { $target = "$env:USERPROFILE\tonicmac-target" }
 $env:CARGO_TARGET_DIR = $target
 
+# Link-time optimisation for the C libraries built from source (SDL, curl, zlib,
+# AWS-LC). Fat objects, as rustc and ar cannot index slim ones. C only: the
+# client's own C++ chooses for itself in tonic-load's build.rs.
+$env:CFLAGS_x86_64_pc_windows_gnu = '-flto=auto -ffat-lto-objects'
+
 git -C $repo submodule update --init --depth 1 third_party/Vulkan-Headers
 if ($LASTEXITCODE -ne 0) { throw 'could not get the Vulkan headers' }
 

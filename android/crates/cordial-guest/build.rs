@@ -82,6 +82,10 @@ fn main() {
             .define("CMAKE_POLICY_DEFAULT_CMP0167", "OLD")
             // dynarmic's bundled externals still ask for CMake older than 3.5.
             .define("CMAKE_POLICY_VERSION_MINIMUM", "3.5")
+            // Link-time optimisation; the policy makes dynarmic's externals,
+            // which have old minimums, honour it too. Needs lld-link.
+            .define("CMAKE_INTERPROCEDURAL_OPTIMIZATION", "ON")
+            .define("CMAKE_POLICY_DEFAULT_CMP0069", "NEW")
             // The cmake crate replaces CMake's default flags, which is where
             // MSVC-style drivers get C++ exceptions from.
             .cxxflag("/EHsc");

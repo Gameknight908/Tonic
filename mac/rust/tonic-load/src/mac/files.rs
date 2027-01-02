@@ -241,6 +241,7 @@ extern "sysv64" fn m_close(fd: c_int) -> c_int {
     }
 }
 extern "sysv64" fn m_read(fd: c_int, to: *mut u8, n: usize) -> isize {
+    tonic_host::memory::touch(to, n);
     if let Some((socket, _)) = socket_of(fd) {
         let got = super::net::receive(socket, to, n);
         kqueue::rearm(fd, kqueue::READ);

@@ -195,9 +195,8 @@ extern "sysv64" fn m_mmap(at: *mut c_void, n: usize, prot: c_int, flags: c_int, 
     if flags & 0x10 != 0 {
         host |= 0x10;
     }
-    if flags & 0x40 != 0 {
-        host |= 0x4000;
-    }
+    // MAP_NORESERVE is not passed on: it makes tonic-host give memory on first
+    // use, which only the renderer's own buffers ask for.
 
     // A hint address without MAP_FIXED is only advice, so it is dropped.
     let at = if flags & 0x10 != 0 { at } else { std::ptr::null_mut() };

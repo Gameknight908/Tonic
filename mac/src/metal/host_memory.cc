@@ -41,6 +41,8 @@ void UnmapHostPages(HostPages pages) {
 }
 
 Result<HostImport> ImportHostPages(const graphics::VulkanDevice& vulkan, HostPages pages) {
+    // The driver pins every page, and cannot take one not yet given memory.
+    if (mprotect(pages.pointer, pages.size, PROT_READ | PROT_WRITE) != 0) return fail("mprotect failed");
     const VkDevice device = vulkan.device();
     VkExternalMemoryBufferCreateInfo external{};
     external.sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_BUFFER_CREATE_INFO;

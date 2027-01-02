@@ -46,6 +46,7 @@ unsafe fn bytes<'a>(p: *const u8, n: usize) -> &'a [u8] {
 }
 
 extern "sysv64" fn m_fwrite(p: *const u8, size: usize, count: usize, stream: usize) -> usize {
+    tonic_host::memory::touch(p, size * count);
     if write_stream(stream, unsafe { bytes(p, size * count) }) < 0 { 0 } else { count }
 }
 extern "sysv64" fn m_fputs(s: *const c_char, stream: usize) -> c_int {
@@ -64,6 +65,7 @@ extern "sysv64" fn m_putchar(c: c_int) -> c_int {
     c
 }
 extern "sysv64" fn m_write(fd: c_int, p: *const u8, n: usize) -> isize {
+    tonic_host::memory::touch(p, n);
     if let Some((socket, _)) = super::files::socket_of(fd) {
         let put = super::net::send(socket, p, n);
         super::net::sent(fd, put, n);

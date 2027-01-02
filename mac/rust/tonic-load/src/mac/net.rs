@@ -319,6 +319,7 @@ extern "sysv64" fn m_recvfrom(fd: c_int, to: *mut u8, n: usize, mac: c_int, addr
         set_errno(EAGAIN);
         return -1;
     }
+    tonic_host::memory::touch(to, n);
     let mut from = Address::empty();
     let n = n.min(i32::MAX as usize) as i32;
     let got = if address.is_null() {
@@ -344,6 +345,7 @@ extern "sysv64" fn m_sendto(fd: c_int, from: *const u8, n: usize, mac: c_int, ad
         set_errno(EAGAIN);
         return -1;
     }
+    tonic_host::memory::touch(from, n);
     let n = n.min(i32::MAX as usize) as i32;
     let put = match Address::from_mac(address, length) {
         Some(to) => unsafe { ws::sendto(s, from, n, host, to.as_host(), to.length) },

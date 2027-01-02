@@ -162,6 +162,7 @@ extern "sysv64" fn m_getppid() -> c_int {
 }
 
 pub(crate) extern "sysv64" fn m_pread(fd: c_int, to: *mut u8, n: usize, at: i64) -> isize {
+    tonic_host::memory::touch(to, n);
     let to = unsafe { std::slice::from_raw_parts_mut(to, n) };
     with_file(fd, |f| {
         let back = f.stream_position().unwrap_or(0);
@@ -172,6 +173,7 @@ pub(crate) extern "sysv64" fn m_pread(fd: c_int, to: *mut u8, n: usize, at: i64)
     .unwrap_or(-1)
 }
 extern "sysv64" fn m_pwrite(fd: c_int, from: *const u8, n: usize, at: i64) -> isize {
+    tonic_host::memory::touch(from, n);
     let from = unsafe { std::slice::from_raw_parts(from, n) };
     with_file(fd, |f| {
         let back = f.stream_position().unwrap_or(0);
